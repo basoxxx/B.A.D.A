@@ -124,7 +124,8 @@ class AppFlowTest {
         assertNotNull("file m4a esportato", m4a)
         log("export: ${m4a!!.name}  ${m4a.length() / 1024} KB")
         assertTrue("export non vuoto", m4a.length() > 30_000)
-        dev.pressBack(); Thread.sleep(1000)
+        // chiude il pannello di condivisione (a volte serve più di un "indietro")
+        repeat(4) { if (dev.findObject(By.text("Basi")) == null) { dev.pressBack(); Thread.sleep(1200) } }
 
         // --- le altre schede ---
         find(By.text("Basi")).click(); find(By.text("Le mie")).click(); Thread.sleep(600); shot("le_mie_basi")
