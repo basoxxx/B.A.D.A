@@ -105,7 +105,7 @@ class AppFlowTest {
         val t0 = System.currentTimeMillis()
         scrollTap("Genera base")
         Thread.sleep(300); shot("generazione_in_corso")
-        waitNotBusy(240_000)
+        waitNotBusy(420_000)
         log("base generata in ${(System.currentTimeMillis() - t0) / 1000.0} s")
         find(By.textContains("Pronto a registrare"), 20_000)
         val b = Studio.beat

@@ -183,9 +183,14 @@ private fun Visualizer() {
     val s = Studio
     val hist = remember { mutableStateListOf<Float>().apply { repeat(64) { add(0f) } } }
     LaunchedEffect(Unit) {
-        while (true) { hist.removeAt(0); hist.add(s.level.coerceIn(0f, 1f)); kotlinx.coroutines.delay(45) }
+        while (true) {
+            // niente ridisegni inutili: fermo mentre l'app lavora (genera, esporta) e quando è tutto silenzio
+            val v = dbFrac(s.level)
+            if (s.busy == null && (v > 0.003f || hist.last() > 0.003f)) { hist.removeAt(0); hist.add(if (v > 0.003f) v else 0f) }
+            kotlinx.coroutines.delay(if (s.busy == null) 45L else 300L)
+        }
     }
-    val glow by animateFloatAsState(s.level.coerceIn(0f, 1f), label = "glow")
+    val glow by animateFloatAsState(dbFrac(s.level), label = "glow")
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().padding(vertical = 12.dp)) {
             val cx = size.width / 2; val cy = size.height / 2
@@ -215,6 +220,12 @@ private fun Visualizer() {
             }
         }
     }
+}
+
+/** Livello del microfono in scala dB (-48..0 dBFS → 0..1): si vede bene anche la voce bassa. */
+private fun dbFrac(level: Float): Float {
+    val db = 20 * kotlin.math.log10(level.coerceAtLeast(1e-5f))
+    return ((db + 48f) / 48f).coerceIn(0f, 1f)
 }
 
 /** Testo in grande mentre registri. */
