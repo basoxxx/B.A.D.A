@@ -21,8 +21,9 @@ Il Bluetooth funziona solo per ascoltare: per registrare ha troppo ritardo.
 - **Autotune PSOLA**: cambia la nota senza cambiare il timbro (niente voce da scoiattolo), nota stabile anche con il vibrato, velocità da naturale (250 ms) a robot, armonie automatiche in scala (terza, quinta, ottava sotto/sopra). Tonalità e BPM vengono presi dalla base in automatico.
 - **Catena voce da studio**: noise gate, pulizia del rimbombo, EQ (corpo/presenza/aria), de-esser, compressore con ginocchio morbido, saturazione, doppia voce, eco a tempo con la base, riverbero con pre-delay.
 - **Basi**: ricerca su YouTube e download dell'audio con [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor); browser interno per NCS, Pixabay Music, Free Music Archive, ccMixter e Looperman (ogni download diventa una base); import da file, da link o da "Condividi" di qualsiasi app.
-- **Crea base** (Basi → ✨ Crea): generatore di basi trap dentro l'app. Stile (Trap, Dark, Melodico, Drill), strumento (campane, piano, pluck, pad, flauto), tonalità, BPM, lunghezza, hi-hat roll e glide dell'808. Ogni volta esce una base nuova con intro, ritornelli, strofe e outro; è tua e si può pubblicare senza licenze.
-- **Registrazioni**: viene salvata anche la voce pulita, quindi **stile e tonalità si cambiano dopo aver registrato**. Volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
+- **Crea base** (Basi → ✨ Crea): generatore di basi trap dentro l'app. Stile (Trap, Dark, Melodico, Drill NY, Drill UK, Jersey club, Boom bap, Lo-fi, Reggaeton, Afro), strumento (campane, piano, Rhodes, pluck, synth, marimba, pad, flauto), tonalità, BPM, lunghezza, hi-hat roll e glide dell'808. Ogni volta esce una base nuova con intro, ritornelli, strofe e outro; è tua e si può pubblicare senza licenze.
+- **Testo**: blocco note nello Studio, salvato per ogni base, in grande mentre registri.
+- **Canzoni**: viene salvata anche la voce pulita, quindi **stile e tonalità si cambiano dopo aver registrato**. Volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
 
 ## Licenze delle basi
 

@@ -64,6 +64,8 @@ class BeatGenTest {
             BeatGen.Settings(BeatGen.Style.REGGAETON, BeatGen.Instrument.SYNTH, 96, 9, true, BeatGen.Length.SHORT, 0.5f, true, 16),
             BeatGen.Settings(BeatGen.Style.LOFI, BeatGen.Instrument.RHODES, 84, 5, false, BeatGen.Length.SHORT, 0.4f, false, 17),
             BeatGen.Settings(BeatGen.Style.AFRO, BeatGen.Instrument.MARIMBA, 106, 7, false, BeatGen.Length.SHORT, 0.5f, true, 18),
+            BeatGen.Settings(BeatGen.Style.UKDRILL, BeatGen.Instrument.PIANO, 142, 6, true, BeatGen.Length.SHORT, 0.5f, true, 19),
+            BeatGen.Settings(BeatGen.Style.JERSEY, BeatGen.Instrument.SYNTH, 145, 9, true, BeatGen.Length.SHORT, 0.6f, true, 20),
         )
         for ((i, s) in demos.withIndex()) {
             val p = BeatGen.generate(s, 44100)

@@ -22,13 +22,15 @@ object BeatGen {
     }
 
     /** Famiglia ritmica: decide batteria, basso e "suono" del mix. */
-    enum class Groove { TRAP, BOOMBAP, DEMBOW, AFRO }
+    enum class Groove { TRAP, BOOMBAP, DEMBOW, AFRO, JERSEY }
 
     enum class Style(val label: String, val emoji: String, val bpm: Int, val groove: Groove, val instrument: Instrument, val desc: String) {
         TRAP("Trap", "🔥", 140, Groove.TRAP, Instrument.BELL, "808, hi-hat veloci, clap pesante"),
         DARK("Dark", "🌑", 150, Groove.TRAP, Instrument.FLUTE, "Trap cupa, scala armonica"),
         MELODIC("Melodico", "🌙", 130, Groove.TRAP, Instrument.PIANO, "Trap morbida per i ritornelli cantati"),
-        DRILL("Drill", "🥶", 142, Groove.TRAP, Instrument.PLUCK, "Hi-hat saltellanti, 808 che scivola"),
+        DRILL("Drill NY", "🥶", 142, Groove.TRAP, Instrument.PLUCK, "Hi-hat saltellanti, 808 che scivola"),
+        UKDRILL("Drill UK", "🇬🇧", 142, Groove.TRAP, Instrument.PIANO, "Charleston in terzina, rullanti spezzati, 808 lungo e scivolato"),
+        JERSEY("Jersey club", "🛏", 145, Groove.JERSEY, Instrument.SYNTH, "Cassa in terzina sul 4, chop e cigolii, da ballare"),
         BOOMBAP("Boom bap", "📼", 90, Groove.BOOMBAP, Instrument.PIANO, "Rap anni '90: swing, rullante secco, vinile"),
         LOFI("Lo-fi", "☕", 84, Groove.BOOMBAP, Instrument.RHODES, "Accordi jazz, suono caldo e rilassato"),
         REGGAETON("Reggaeton", "💃", 96, Groove.DEMBOW, Instrument.SYNTH, "Ritmo dembow, si balla"),
@@ -150,7 +152,7 @@ object BeatGen {
         val jazzy = groove == Groove.BOOMBAP
         val scale = when {
             !s.minor -> MAJOR
-            s.style == Style.DARK || s.style == Style.DRILL -> HARMONIC_MINOR
+            s.style == Style.DARK || s.style == Style.DRILL || s.style == Style.UKDRILL -> HARMONIC_MINOR
             else -> MINOR
         }
         val prog = when {
@@ -189,6 +191,7 @@ object BeatGen {
                 Groove.BOOMBAP -> boomBapDrums()
                 Groove.DEMBOW -> dembowDrums()
                 Groove.AFRO -> afroDrums()
+                Groove.JERSEY -> jerseyDrums()
             }
             // piatto all'ingresso di ogni ritornello
             for (b in bars.indices) if (bars[b] == Section.HOOK && (b == 0 || bars[b - 1] != Section.HOOK)) crash(at(b * 16.0), 0.7f)
@@ -263,7 +266,66 @@ object BeatGen {
             }
         }
 
+        fun jerseyDrums() {
+            for ((b, sec) in bars.withIndex()) {
+                val base = b * 16.0
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
+                // la cassa jersey: 1, 2, 3 e poi la terzina sul 4 ("boom boom boom ba-ba-boom")
+                val kicks = if (b % 2 == 0) doubleArrayOf(0.0, 4.0, 8.0, 12.0, 12.0 + 4.0 / 3, 12.0 + 8.0 / 3)
+                            else doubleArrayOf(0.0, 4.0, 6.0, 8.0, 12.0, 14.0)
+                for (k in kicks) if (k < limit) kick(at(base + k), if (k % 4 == 0.0) 1f else 0.8f)
+                for (c in intArrayOf(4, 12)) if (c < limit) clap(at(base + c), 0.8f)
+                for (st in 2 until limit step 4) hat(at(base + st), 0.6f, b + st)
+                if (rnd.nextFloat() < s.hatRolls && 14 < limit) roll(base + 14, 2.0, 3, b)
+                // cigolii / chop: brevi "vocali" acute in levare, sulle note dell'accordo
+                if (sec == Section.HOOK || rnd.nextFloat() < 0.5f) {
+                    for (st in intArrayOf(3, 7, 10, 15)) if (st < limit && rnd.nextFloat() < 0.6f) {
+                        chop(at(base + st), noteOf(degreeAt(b) + intArrayOf(0, 2, 4, 7)[rnd.nextInt(4)], 72), 0.5f)
+                    }
+                }
+            }
+        }
+
+        /** Chop vocale sintetico: impulso filtrato da due formanti ("ah"/"eh"), cortissimo. */
+        fun chop(p: Int, midi: Int, vel: Float) {
+            val f = mtof(midi.toDouble())
+            val vowel = if (rnd.nextBoolean()) doubleArrayOf(800.0, 1200.0) else doubleArrayOf(500.0, 1900.0)
+            val f1 = Biquad().bp(rate, vowel[0], 4.0); val f2 = Biquad().bp(rate, vowel[1], 5.0)
+            val len = (rate * 0.11).toInt()
+            var ph = 0.0
+            for (i in 0 until len) {
+                val t = i.toDouble() / rate
+                ph += f * (1 + 0.04 * exp(-t * 40)) / rate
+                val src = (2 * (ph - floor(ph)) - 1).toFloat()
+                val v = (f1.process(src) + f2.process(src) * 0.7f) * exp(-t * 18).toFloat() * minOf(1f, (t / 0.004).toFloat()) * vel * 0.9f
+                add(drumL, drumR, p + i, v, if (i % 2 == 0) 0.2f else -0.2f)
+            }
+        }
+
+        fun ukDrillDrums() {
+            // charleston su griglia di terzine (24 per battuta): il "rotolare" tipico della drill inglese
+            val tripHats = intArrayOf(0, 3, 5, 6, 9, 11, 12, 15, 17, 18, 21, 23)
+            for ((b, sec) in bars.withIndex()) {
+                val base = b * 16.0
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
+                val kicks = if (b % 2 == 0) doubleArrayOf(0.0, 11.0) else doubleArrayOf(0.0, 3.0, 10.0)
+                for (k in kicks) if (k < limit) kick(at(base + k), if (k == 0.0) 1f else 0.75f)
+                // rullante sul 3 e colpi spezzati (sul "4 e" o anticipati) che cambiano ogni battuta
+                if (8 < limit || dropBar[b]) clap(at(base + 8), 1f)
+                val extra = when (b % 4) { 1 -> 14.0; 3 -> 13.0; else -> if (rnd.nextFloat() < 0.4f) 15.0 else -1.0 }
+                if (extra in 0.0..(limit - 1.0)) clap(at(base + extra), 0.75f)
+                for (h in tripHats) {
+                    val st = h * 16.0 / 24
+                    if (st < limit && (h % 3 == 0 || rnd.nextFloat() < 0.75f)) hat(at(base + st), if (h % 6 == 0) 0.8f else 0.5f, b + h)
+                }
+                if (rnd.nextFloat() < s.hatRolls * 0.45f && 12 < limit) roll(base + 12, 4.0, 6, b)
+            }
+        }
+
         fun trapDrums() {
+            if (s.style == Style.UKDRILL) { ukDrillDrums(); return }
             val kickVar = listOf(intArrayOf(0, 10), intArrayOf(0, 7, 10), intArrayOf(0, 11), intArrayOf(0, 3, 10), intArrayOf(0, 10, 14), intArrayOf(0, 6, 11))
             val myKicks = List(4) { kickVar[rnd.nextInt(kickVar.size)] }
             for ((b, sec) in bars.withIndex()) {
@@ -330,6 +392,7 @@ object BeatGen {
                 Groove.BOOMBAP -> listOf(52.0, 150.0, 15.0, 2.2)
                 Groove.DEMBOW -> listOf(50.0, 110.0, 12.0, 1.8)
                 Groove.AFRO -> listOf(55.0, 100.0, 13.0, 1.5)
+                Groove.JERSEY -> listOf(50.0, 130.0, 13.0, 2.0)
             }
             for (i in 0 until len) {
                 val t = i.toDouble() / rate
@@ -480,6 +543,8 @@ object BeatGen {
                     groove == Groove.BOOMBAP -> boomBass[b % 4]
                     groove == Groove.DEMBOW -> intArrayOf(0, 6, 8, 14)
                     groove == Groove.AFRO -> if (b % 2 == 0) intArrayOf(0, 3, 6, 10) else intArrayOf(0, 6, 10, 12)
+                    groove == Groove.JERSEY -> intArrayOf(0, 8, 14)
+                    s.style == Style.UKDRILL -> if (b % 2 == 0) intArrayOf(0, 6, 11) else intArrayOf(0, 3, 10, 14)
                     else -> myPat[b % 4]
                 }
                 val limit = if (dropBar[b]) 8 else 16
@@ -488,7 +553,7 @@ object BeatGen {
                     var m = root
                     // ogni tanto la quinta o l'ottava sopra, tipico dei giri di 808
                     if (i > 0 && rnd.nextFloat() < 0.35f) m = if (rnd.nextBoolean()) root + 7 else root + 12
-                    val glideP = when { s.style == Style.DRILL -> 0.8f; groove == Groove.BOOMBAP -> 0f; groove == Groove.TRAP -> 0.45f; else -> 0.25f }
+                    val glideP = when { s.style == Style.DRILL -> 0.8f; s.style == Style.UKDRILL -> 0.9f; groove == Groove.BOOMBAP -> 0f; groove == Groove.TRAP -> 0.45f; else -> 0.25f }
                     val glide = s.slides && i == pat.size - 1 && rnd.nextFloat() < glideP
                     notes.add(Bass(at(base + st), m, glide, if (i == 0) 1f else 0.85f))
                     duckAt(at(base + st), 0.3f)
@@ -512,7 +577,7 @@ object BeatGen {
                 val end = minOf(next.sample, nt.sample + (rate * 2.5).toInt(), bass.size)
                 val f0 = mtof(nt.midi.toDouble())
                 val f1 = if (nt.glide && next.midi >= 0) mtof(next.midi.toDouble()) else f0
-                val glideLen = (rate * 0.09).toInt()
+                val glideLen = (rate * if (s.style == Style.UKDRILL) 0.2 else 0.09).toInt()  // la drill UK scivola lenta
                 val len = end - nt.sample
                 val prevGlide = k > 0 && notes[k - 1].glide && notes[k - 1].midi >= 0
                 for (i in 0 until len) {
@@ -535,7 +600,7 @@ object BeatGen {
 
         fun melody() {
             val density = when (s.style) {
-                Style.MELODIC -> 0.5f; Style.TRAP -> 0.38f; Style.DARK -> 0.3f; Style.DRILL -> 0.34f
+                Style.MELODIC -> 0.5f; Style.TRAP -> 0.38f; Style.DARK -> 0.3f; Style.DRILL -> 0.34f; Style.UKDRILL -> 0.3f; Style.JERSEY -> 0.4f
                 Style.BOOMBAP -> 0.3f; Style.LOFI -> 0.28f; Style.REGGAETON -> 0.42f; Style.AFRO -> 0.46f
             }
             val base = when (s.instrument) {
