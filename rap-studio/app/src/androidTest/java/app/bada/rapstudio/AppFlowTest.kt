@@ -105,7 +105,9 @@ class AppFlowTest {
         // --- blocco testi ---
         scrollTap("📝 Testo")
         find(By.clazz("android.widget.EditText")).text = "Prima barra sulla base boom bap\nSeconda barra, flow pulito"
-        dev.pressBack(); Thread.sleep(500)  // chiude la tastiera
+        Thread.sleep(500)
+        // chiude la tastiera solo se è aperta (un "indietro" in più uscirebbe dall'app)
+        if (dev.findObject(By.text("Studio")) == null) { dev.pressBack(); Thread.sleep(500) }
         assertTrue("testo salvato", Studio.lyrics.startsWith("Prima barra"))
         shot("testo")
         dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.UP, 1f)
