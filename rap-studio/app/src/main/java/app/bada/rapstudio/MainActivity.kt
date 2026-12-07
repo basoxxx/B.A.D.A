@@ -1,0 +1,222 @@
+package app.bada.rapstudio
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import app.bada.rapstudio.ui.BeatsScreen
+import app.bada.rapstudio.ui.RapTheme
+import app.bada.rapstudio.ui.SettingsScreen
+import app.bada.rapstudio.ui.Site
+import app.bada.rapstudio.ui.StudioScreen
+import app.bada.rapstudio.ui.TakesScreen
+import app.bada.rapstudio.ui.WebSourceScreen
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    private var hasMic by mutableStateOf(false)
+    private var update by mutableStateOf<Updater.Release?>(null)
+    private var updateProgress by mutableStateOf<Float?>(null)
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        hasMic = ok
+        if (ok) Studio.startEngine() else Studio.toast("Senza microfono si possono solo ascoltare le basi")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Studio.init(this)
+        hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) askMic.launch(Manifest.permission.RECORD_AUDIO)
+        handleIntent(intent)
+        checkUpdates(force = false)
+        setContent { RapTheme { App() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (hasMic) Studio.startEngine()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // In background il microfono resta aperto solo se si sta registrando
+        if (!Studio.recording) Studio.stopEngine()
+        Studio.stopPreview()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Link o file condivisi da altre app (YouTube, browser, WhatsApp...) e risposta dell'installer. */
+    private fun handleIntent(i: Intent?) {
+        i ?: return
+        Updater.handleInstallStatus(this, i)?.let { Studio.toast(it); return }
+        when (i.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val stream = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM)
+                val text = i.getStringExtra(Intent.EXTRA_TEXT)
+                when {
+                    stream != null -> Studio.importFile(stream)
+                    !text.isNullOrBlank() -> Studio.importLink(text)
+                }
+            }
+            Intent.ACTION_VIEW -> i.data?.let { uri ->
+                if (uri.scheme == "content" || uri.scheme == "file") Studio.importFile(uri) else Studio.importLink(uri.toString())
+            }
+        }
+        i.action = null
+    }
+
+    private fun checkUpdates(force: Boolean) {
+        Updater.check(this, force) { r, err ->
+            update = r
+            if (force) Studio.toast(err ?: if (r == null) "Hai già l'ultima versione" else "Nuova versione disponibile")
+        }
+    }
+
+    @Composable
+    private fun App() {
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var site by remember { mutableStateOf<Site?>(null) }
+        val snack = remember { SnackbarHostState() }
+
+        LaunchedEffect(Unit) { while (true) { Studio.tick(); delay(50) } }
+        LaunchedEffect(Studio.message) {
+            Studio.message?.let { snack.showSnackbar(it); Studio.message = null }
+        }
+
+        val openSite = site
+        if (openSite != null) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 32.dp)) {
+                WebSourceScreen(openSite) { site = null }
+                BusyOverlay()
+            }
+            return
+        }
+
+        Scaffold(
+            snackbarHost = { SnackbarHost(snack) },
+            bottomBar = {
+                NavigationBar {
+                    listOf("🎙" to "Studio", "🎵" to "Basi", "💿" to "Registrazioni", "⚙" to "Impostazioni").forEachIndexed { i, (icon, label) ->
+                        NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label, maxLines = 1) })
+                    }
+                }
+            },
+        ) { pad ->
+            Box(Modifier.padding(pad).fillMaxSize()) {
+                when (tab) {
+                    0 -> StudioScreen(onPickBeat = { tab = 1 })
+                    1 -> BeatsScreen(onChosen = { tab = 0 }, onOpenSite = { site = it })
+                    2 -> TakesScreen(launch = { startActivity(it) })
+                    else -> SettingsScreen(onCheckUpdates = { checkUpdates(force = true) })
+                }
+                BusyOverlay()
+            }
+        }
+
+        Studio.ytFallback?.let { f ->
+            AlertDialog(
+                onDismissRequest = { Studio.ytFallback = null },
+                title = { Text("YouTube non ha dato l'audio") },
+                text = {
+                    Column {
+                        Text("${f.title}\n(${f.message})", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (f.links.isEmpty()) {
+                            Text("Nella descrizione non ci sono link di download. Riprova più tardi o cerca la base sui siti gratuiti.")
+                        } else {
+                            Text("Link dalla descrizione del video: aprine uno e premi il download, la base si importa da sola.", Modifier.padding(vertical = 8.dp))
+                            f.links.forEach { link ->
+                                TextButton(onClick = { Studio.ytFallback = null; site = Site(link.substringAfter("//").substringBefore('/'), link, "") }) {
+                                    Text(link, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { Studio.ytFallback = null }) { Text("Chiudi") } },
+            )
+        }
+
+        update?.let { r ->
+            AlertDialog(
+                onDismissRequest = { if (updateProgress == null) update = null },
+                title = { Text("Aggiornamento disponibile") },
+                text = {
+                    Column {
+                        Text("${r.name} (ora hai la ${BuildConfig.VERSION_NAME})")
+                        if (r.notes.isNotBlank()) Text(r.notes.take(400), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        updateProgress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = updateProgress == null, onClick = {
+                        updateProgress = 0f
+                        Updater.install(this, r, onProgress = { updateProgress = it }) { err ->
+                            updateProgress = null; Studio.toast(err)
+                        }
+                    }) { Text("Aggiorna") }
+                },
+                dismissButton = { TextButton(onClick = { update = null }) { Text("Più tardi") } },
+            )
+        }
+    }
+
+    @Composable
+    private fun BusyOverlay() {
+        val label = Studio.busy ?: return
+        Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            Card {
+                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val p = Studio.busyProgress
+                    if (p == null) CircularProgressIndicator() else CircularProgressIndicator(progress = { p })
+                    Text(label, Modifier.padding(top = 12.dp))
+                }
+            }
+        }
+    }
+}

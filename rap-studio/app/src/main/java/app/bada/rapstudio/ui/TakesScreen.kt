@@ -1,0 +1,142 @@
+package app.bada.rapstudio.ui
+
+import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.bada.rapstudio.Studio
+import app.bada.rapstudio.data.Take
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+@Composable
+fun TakesScreen(launch: (Intent) -> Unit) {
+    val s = Studio
+    var open by remember { mutableStateOf<String?>(null) }
+    var rename by remember { mutableStateOf<Take?>(null) }
+    var delete by remember { mutableStateOf<Take?>(null) }
+    if (s.takes.isEmpty()) {
+        Column(Modifier.padding(24.dp)) {
+            Text("Nessuna registrazione.", style = MaterialTheme.typography.titleMedium)
+            Text("Premi il pulsante rosso nello Studio per registrare sopra la base.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(s.takes, key = { it.id }) { t ->
+            val expanded = open == t.id
+            Card(
+                Modifier.fillMaxWidth().clickable { open = if (expanded) null else t.id },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                formatTime(t.seconds) + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(t.createdAt)),
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { if (s.previewing == t.id) s.stopPreview() else s.previewTake(t) }) {
+                            Text(if (s.previewing == t.id) "■" else "▶")
+                        }
+                    }
+                    if (expanded) TakeDetail(t, launch, onRename = { rename = t }, onDelete = { delete = t })
+                }
+            }
+        }
+    }
+    rename?.let { t ->
+        var name by remember(t.id) { mutableStateOf(t.name) }
+        AlertDialog(
+            onDismissRequest = { rename = null },
+            title = { Text("Rinomina") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { s.updateTake(t.copy(name = name.trim().ifBlank { t.name })); rename = null }) { Text("Salva") } },
+            dismissButton = { TextButton(onClick = { rename = null }) { Text("Annulla") } },
+        )
+    }
+    delete?.let { t ->
+        AlertDialog(
+            onDismissRequest = { delete = null },
+            title = { Text("Eliminare la registrazione?") },
+            text = { Text(t.name) },
+            confirmButton = { TextButton(onClick = { s.deleteTake(t); delete = null }) { Text("Elimina") } },
+            dismissButton = { TextButton(onClick = { delete = null }) { Text("Annulla") } },
+        )
+    }
+}
+
+@Composable
+private fun TakeDetail(t: Take, launch: (Intent) -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+    val s = Studio
+    var beatGain by remember(t.id) { mutableStateOf(t.beatGain) }
+    var voiceGain by remember(t.id) { mutableStateOf(t.voiceGain) }
+    var syncMs by remember(t.id) { mutableStateOf(0f) }
+    val beat = s.lib.beat(t.beatId)
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(beat?.let { "Base: ${it.title}" } ?: "A cappella", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Base", Modifier.width(70.dp), fontSize = 14.sp)
+            Slider(beatGain, { beatGain = it }, valueRange = 0f..1.5f, modifier = Modifier.weight(1f),
+                onValueChangeFinished = { s.updateTake(t.copy(beatGain = beatGain)) })
+            Text("${(beatGain * 100).roundToInt()}%", Modifier.width(48.dp), fontSize = 13.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Voce", Modifier.width(70.dp), fontSize = 14.sp)
+            Slider(voiceGain, { voiceGain = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f),
+                onValueChangeFinished = { s.updateTake(t.copy(voiceGain = voiceGain)) })
+            Text("${(voiceGain * 100).roundToInt()}%", Modifier.width(48.dp), fontSize = 13.sp)
+        }
+        if (beat != null) {
+            // Se la voce sembra in ritardo o in anticipo sulla base si sposta qui, al millisecondo.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sync", Modifier.width(70.dp), fontSize = 14.sp)
+                Slider(syncMs, { syncMs = it }, valueRange = -150f..150f, modifier = Modifier.weight(1f),
+                    onValueChangeFinished = {
+                        s.updateTake(t.copy(latency = t.latency + (syncMs * t.rate / 1000).roundToInt()))
+                        syncMs = 0f
+                    })
+                Text("%+.0f ms".format(syncMs), Modifier.width(56.dp), fontSize = 13.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            Button(onClick = { s.exportAndShare(t, launch) }) { Text("Esporta e condividi") }
+            OutlinedButton(onClick = onRename) { Text("Rinomina") }
+        }
+        TextButton(onClick = onDelete) { Text("Elimina", color = Hot) }
+        if (beat != null && !beat.source.verified) {
+            Text("La base non ha una licenza verificata: va bene per te e per gli amici, per pubblicare serve la licenza del produttore.",
+                fontSize = 12.sp, color = Warn)
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microfono con onda sonora, area utile 66dp al centro dei 108dp dell'icona adattiva -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#B388FF" android:pathData="M54,30a9,9 0,0 1,9 9v16a9,9 0,0 1,-18 0V39a9,9 0,0 1,9 -9z" />
+    <path android:strokeColor="#B388FF" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M40,53a14,14 0,0 0,28 0M54,67v9M46,77h16" />
+    <path android:strokeColor="#FF4D6D" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M30,48v12M35,44v20M73,44v20M78,48v12" />
+</vector>

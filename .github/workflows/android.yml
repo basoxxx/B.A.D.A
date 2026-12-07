@@ -3,8 +3,9 @@ name: Android build
 on:
   push:
     branches: [main]
-    paths-ignore: ['site/**', 'docs/**', 'logos/**', '.github/workflows/pages.yml']
+    paths-ignore: ['site/**', 'docs/**', 'logos/**', '.github/workflows/pages.yml', 'rap-studio/**', '.github/workflows/rapstudio.yml']
   pull_request:
+    paths-ignore: ['rap-studio/**', '.github/workflows/rapstudio.yml']
   workflow_dispatch:
 
 jobs:
