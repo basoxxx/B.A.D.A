@@ -91,7 +91,11 @@ fun StudioScreen(onPickBeat: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when {
                     s.showGuide -> Box(Modifier.padding(16.dp)) { Guide() }
-                    s.recording && s.lyrics.isNotBlank() -> LyricsOverlay()
+                    s.recording && s.lyrics.isNotBlank() -> {
+                        Visualizer()
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+                        LyricsOverlay()
+                    }
                     else -> Visualizer()
                 }
             }
@@ -100,13 +104,19 @@ fun StudioScreen(onPickBeat: () -> Unit) {
         }
     }
     if (sheet != 0) {
-        ModalBottomSheet(onDismissRequest = { sheet = 0 }, containerColor = Color(0xFF1B1426)) {
+        ModalBottomSheet(
+            onDismissRequest = { sheet = 0 }, containerColor = Color(0xFF1B1426),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (sheet == 1) "Effetti voce" else "📝 Testo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Button(onClick = { sheet = 0 }) { Text("Fatto") }
+                }
                 if (sheet == 1) {
-                    Text("Effetti voce", style = MaterialTheme.typography.titleLarge)
                     MicRow()
                     QuickControls()
                     Section("Avanzate: autotune") { AutotuneControls() }
@@ -114,7 +124,6 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                     Section("Avanzate: effetti") { EffectControls() }
                     Section("Ascolto in cassa") { MonitorControls() }
                 } else {
-                    Text("📝 Testo", style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
                         s.lyrics, { s.updateLyrics(it) },
                         modifier = Modifier.fillMaxWidth(),
@@ -124,7 +133,6 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                     Text("Resta salvato con questa base. Mentre registri si vede in grande al centro.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Button(onClick = { sheet = 0 }, modifier = Modifier.fillMaxWidth()) { Text("Fatto") }
             }
         }
     }
@@ -233,7 +241,7 @@ private fun dbFrac(level: Float): Float {
 private fun LyricsOverlay() {
     Text(
         Studio.lyrics, fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
     )
 }
 
