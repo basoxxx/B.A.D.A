@@ -39,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,7 +78,6 @@ fun StudioScreen(onPickBeat: () -> Unit) {
         BeatCard(onPickBeat)
         RecordPanel()
         LyricsCard()
-        StylePicker()
         QuickControls()
         Section("Avanzate: autotune") { AutotuneControls() }
         Section("Avanzate: voce ed EQ") { VoiceControls() }
@@ -158,37 +159,65 @@ fun SourceBadge(source: app.bada.rapstudio.data.Source) {
     )
 }
 
+/**
+ * Palco di registrazione: nota cantata in grande, carosello degli effetti voce a bolle
+ * e grande pulsante rosso al centro. Tutto quello che serve mentre rappi, senza scorrere.
+ */
 @Composable
 private fun RecordPanel() {
     val s = Studio
     val bg by animateColorAsState(if (s.recording) Hot else Color(0xFF3A2F4D), label = "rec")
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(84.dp).clip(CircleShape).background(bg).testTag("rec")
-                        .semantics { contentDescription = if (s.recording) "Ferma registrazione" else "Registra" }
-                        .clickable(enabled = s.engineRate > 0) { if (s.recording) s.stopRecording() else s.startRecording() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (s.recording) Box(Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
-                    else Box(Modifier.size(30.dp).clip(CircleShape).background(Hot.copy(alpha = 0.9f)).border(3.dp, Color.White, CircleShape))
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    val rate = s.engineRate.coerceAtLeast(1)
-                    Text(
-                        if (s.recording) "REC  " + formatTime(s.recFrames.toDouble() / rate) else "Pronto a registrare",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (s.recording) Hot else MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    LevelMeter(s.level)
-                    Spacer(Modifier.height(6.dp))
-                    NoteDisplay()
+    val rate = s.engineRate.coerceAtLeast(1)
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1527))) {
+        Column(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Accent.copy(alpha = 0.18f), Color.Transparent)))
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // nota cantata, enorme
+            val on = s.params[Param.AUTOTUNE_ON] > 0.5f
+            val note = if (s.pitchHz > 0f) KeyDetect.noteName(s.pitchHz) else "–"
+            Text(note, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = if (s.pitchHz > 0f) Color.White else Color.White.copy(alpha = 0.3f))
+            NoteDisplay()
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.padding(horizontal = 24.dp)) { LevelMeter(s.level) }
+            Spacer(Modifier.height(14.dp))
+            // carosello effetti voce
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(Style.ALL) { st ->
+                    val sel = s.styleId == st.id
+                    Column(Modifier.width(76.dp).clickable { s.applyStyle(st) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.size(62.dp).clip(CircleShape)
+                                .background(if (sel) Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.07f))
+                                .border(if (sel) 3.dp else 1.dp, if (sel) Accent else Color.White.copy(alpha = 0.15f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(st.emoji, fontSize = 26.sp) }
+                        Text(st.name, fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = TextAlign.Center,
+                            color = if (sel) Accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!on) Text("Autotune spento", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (s.styleId == null) Text("Effetto regolato a mano", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+            // grande pulsante di registrazione
+            Box(
+                Modifier.size(104.dp).clip(CircleShape).background(bg).border(4.dp, Color.White.copy(alpha = 0.85f), CircleShape).testTag("rec")
+                    .semantics { contentDescription = if (s.recording) "Ferma registrazione" else "Registra" }
+                    .clickable(enabled = s.engineRate > 0) { if (s.recording) s.stopRecording() else s.startRecording() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (s.recording) Box(Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(Color.White))
+                else Box(Modifier.size(40.dp).clip(CircleShape).background(Hot))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (s.recording) "REC  " + formatTime(s.recFrames.toDouble() / rate) else "Pronto a registrare",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (s.recording) Hot else MaterialTheme.colorScheme.onSurface,
+            )
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val left = s.micCheckLeft
                 if (left != null) {
                     Text("Rappa forte ora… ${left.roundToInt().coerceAtLeast(1)}", color = Warn, modifier = Modifier.weight(1f))
