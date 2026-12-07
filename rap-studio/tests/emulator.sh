@@ -4,6 +4,8 @@ set -x
 mkdir -p emu
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell settings put global hide_error_dialogs 1
+sleep 20 # lascia finire l avvio del sistema (launcher compreso)
 adb logcat -c
 adb shell am instrument -w -e class app.bada.rapstudio.AppFlowTest \
   app.bada.rapstudio.test/androidx.test.runner.AndroidJUnitRunner | tee emu/instrument.txt

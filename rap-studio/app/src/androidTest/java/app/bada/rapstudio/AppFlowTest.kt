@@ -41,8 +41,16 @@ class AppFlowTest {
         dev.waitForIdle(); Thread.sleep(400)
         dev.takeScreenshot(File(out, "%02d_%s.png".format(++n, name)))
     }
-    private fun find(sel: BySelector, ms: Long = 10_000): UiObject2 =
-        dev.wait(Until.findObject(sel), ms) ?: run { shot("MANCA"); error("Non trovo $sel") }
+    private fun find(sel: BySelector, ms: Long = 10_000): UiObject2 {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            dev.findObject(sel)?.let { return it }
+            // l'emulatore a volte mostra "X isn't responding" del sistema: si chiude e si va avanti
+            (dev.findObject(By.text("Wait")) ?: dev.findObject(By.text("Attendi")))?.click()
+            Thread.sleep(300)
+        }
+        shot("MANCA"); error("Non trovo $sel")
+    }
     private fun tap(text: String, ms: Long = 10_000) = find(By.textContains(text), ms).click()
     /** Scorre la schermata finché compare il testo, poi lo tocca. */
     private fun scrollTap(text: String) {
@@ -124,7 +132,8 @@ class AppFlowTest {
         assertNotNull("file m4a esportato", m4a)
         log("export: ${m4a!!.name}  ${m4a.length() / 1024} KB")
         assertTrue("export non vuoto", m4a.length() > 30_000)
-        dev.pressBack(); Thread.sleep(1000)
+        // chiude il pannello di condivisione (a volte serve più di un "indietro")
+        repeat(4) { if (dev.findObject(By.text("Basi")) == null) { dev.pressBack(); Thread.sleep(1200) } }
 
         // --- le altre schede ---
         find(By.text("Basi")).click(); find(By.text("Le mie")).click(); Thread.sleep(600); shot("le_mie_basi")
