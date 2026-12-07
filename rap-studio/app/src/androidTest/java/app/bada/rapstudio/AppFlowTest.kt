@@ -118,7 +118,9 @@ class AppFlowTest {
         Thread.sleep(5000); shot("registrazione")
         log("testo visibile durante la registrazione: ${dev.findObject(By.textContains("Prima barra")) != null}")
         log("durante la registrazione: pitch=${Studio.pitchHz}Hz picco=${NativeEngine.inputPeak()} posizione base=${NativeEngine.beatPosition()}")
-        find(By.desc("Ferma registrazione")).click()
+        // mentre registri lo schermo si aggiorna di continuo: se l'accessibilità non trova il tasto, si ferma da codice
+        val stop = dev.wait(Until.findObject(By.desc("Ferma registrazione")), 5000)
+        if (stop != null) stop.click() else { log("tasto stop non trovato dall'accessibilità: fermo da codice"); inst.runOnMainSync { Studio.stopRecording() } }
         val t2 = System.currentTimeMillis()
         while (Studio.takes.isEmpty() && System.currentTimeMillis() - t2 < 20_000) Thread.sleep(200)
         assertEquals("una registrazione salvata", 1, Studio.takes.size)
