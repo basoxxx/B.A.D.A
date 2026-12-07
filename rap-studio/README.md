@@ -21,6 +21,7 @@ Il Bluetooth funziona solo per ascoltare: per registrare ha troppo ritardo.
 - **Autotune PSOLA**: cambia la nota senza cambiare il timbro (niente voce da scoiattolo), nota stabile anche con il vibrato, velocità da naturale (250 ms) a robot, armonie automatiche in scala (terza, quinta, ottava sotto/sopra). Tonalità e BPM vengono presi dalla base in automatico.
 - **Catena voce da studio**: noise gate, pulizia del rimbombo, EQ (corpo/presenza/aria), de-esser, compressore con ginocchio morbido, saturazione, doppia voce, eco a tempo con la base, riverbero con pre-delay.
 - **Basi**: ricerca su YouTube e download dell'audio con [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor); browser interno per NCS, Pixabay Music, Free Music Archive, ccMixter e Looperman (ogni download diventa una base); import da file, da link o da "Condividi" di qualsiasi app.
+- **Crea base** (Basi → ✨ Crea): generatore di basi trap dentro l'app. Stile (Trap, Dark, Melodico, Drill), strumento (campane, piano, pluck, pad, flauto), tonalità, BPM, lunghezza, hi-hat roll e glide dell'808. Ogni volta esce una base nuova con intro, ritornelli, strofe e outro; è tua e si può pubblicare senza licenze.
 - **Registrazioni**: viene salvata anche la voce pulita, quindi **stile e tonalità si cambiano dopo aver registrato**. Volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
 
 ## Licenze delle basi
@@ -40,6 +41,8 @@ g++ -O2 -std=c++17 -Iapp/src/main/cpp tests/dsp_test.cpp && ./a.out   # test del
 
 - `app/src/main/cpp/dsp.h`: catena voce (YIN, PSOLA con armonie, gate, EQ, de-esser, compressore, doppia voce, eco, riverbero), C++ puro. `processOffline` riapplica gli effetti a una voce pulita.
 - `app/src/main/cpp/engine.cpp`: Oboe a bassa latenza, mix mono con la base, registrazione senza perdite.
+- `app/src/main/java/app/bada/rapstudio/audio/BeatGen.kt`: sintesi della base (batteria, 808, melodia, pad, mix).
+- `app/src/androidTest/.../AppFlowTest.kt`: test su emulatore Android (job `emulator` del workflow) che usa l'app passo passo e salva gli screenshot.
 - CI: `.github/workflows/rapstudio.yml` parte solo se cambia `rap-studio/` e pubblica la release `studio-v1.0.N`
   (`--latest=false`, così l'aggiornamento di Offtrack continua a vedere solo le sue).
 

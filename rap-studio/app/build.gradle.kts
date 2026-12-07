@@ -21,6 +21,7 @@ android {
         versionCode = run
         versionName = "1.0.$run"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { cppFlags += "-std=c++17" ; arguments += "-DANDROID_STL=c++_shared" } }
     }
 
@@ -76,5 +77,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517") // org.json vero nei test JVM (quello di Android è solo uno stub)
+    testImplementation("org.json:json:20250517")
+    // test sull'emulatore (AppFlowTest)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0") // org.json vero nei test JVM (quello di Android è solo uno stub)
 }

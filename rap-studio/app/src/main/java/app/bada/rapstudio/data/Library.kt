@@ -13,6 +13,7 @@ enum class Source(val label: String, val verified: Boolean) {
     FMA("Free Music Archive", true),
     CCMIXTER("ccMixter", true),
     LOOPERMAN("Looperman", true),
+    GENERATED("Creata da te", true),
     YOUTUBE("YouTube", false),
     WEB("Web", false),
     FILE("File", false);
@@ -53,6 +54,7 @@ data class Beat(
         when (source) {
             Source.NCS -> append(" [NCS Release]")
             Source.FILE -> {}
+            Source.GENERATED -> append(" (prodotta con Rap Studio)")
             else -> append(" (").append(source.label).append(")")
         }
         if (!sourceUrl.isNullOrBlank()) append("\n").append(sourceUrl)

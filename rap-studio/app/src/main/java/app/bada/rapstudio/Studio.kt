@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import app.bada.rapstudio.audio.BeatGen
 import app.bada.rapstudio.audio.KeyDetect
 import app.bada.rapstudio.audio.Mixer
 import app.bada.rapstudio.audio.NativeEngine
@@ -413,6 +414,23 @@ object Studio {
             toast("Base aggiunta: ${b.title}")
             selectBeat(b)
         }
+    }
+
+    /** Crea una base con il generatore, la salva (WAV + cache già pronta) e la mette nello Studio. */
+    fun generateBeat(settings: BeatGen.Settings) = background("Creo la base…") {
+        val rate = if (engineRate > 0) engineRate else 48000
+        val id = lib.newId()
+        val pcm = BeatGen.generate(settings, rate, ::progress)
+        val file = File(lib.beatsDir, "$id.wav")
+        val l = FloatArray(pcm.frames) { pcm.data[2 * it] / 32768f }
+        val r = FloatArray(pcm.frames) { pcm.data[2 * it + 1] / 32768f }
+        WavWriter.writeStereo(file, l, r, rate)
+        val beat = Beat(
+            id, BeatGen.title(settings), "Rap Studio", Source.GENERATED, null, file.name,
+            durationSec = pcm.seconds, key = settings.key, minor = settings.minor, bpm = settings.bpm.toFloat(),
+        )
+        PcmCodec.save(pcm, lib.pcmCache(beat, rate))
+        addBeat(beat)
     }
 
     fun deleteBeat(b: Beat) {

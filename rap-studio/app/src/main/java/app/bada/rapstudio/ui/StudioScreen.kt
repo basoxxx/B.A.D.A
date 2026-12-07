@@ -39,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -159,7 +162,8 @@ private fun RecordPanel() {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(84.dp).clip(CircleShape).background(bg)
+                    Modifier.size(84.dp).clip(CircleShape).background(bg).testTag("rec")
+                        .semantics { contentDescription = if (s.recording) "Ferma registrazione" else "Registra" }
                         .clickable(enabled = s.engineRate > 0) { if (s.recording) s.stopRecording() else s.startRecording() },
                     contentAlignment = Alignment.Center,
                 ) {

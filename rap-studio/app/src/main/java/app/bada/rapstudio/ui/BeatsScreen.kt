@@ -31,7 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,17 +60,18 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun BeatsScreen(onChosen: () -> Unit, onOpenSite: (Site) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(if (Studio.beats.isEmpty()) 1 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (Studio.beats.isEmpty()) 0 else 1) }
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = tab) {
-            listOf("Le mie", "YouTube", "Siti gratis", "Importa").forEachIndexed { i, t ->
+        PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+            listOf("✨ Crea", "Le mie", "YouTube", "Siti gratis", "Importa").forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) })
             }
         }
         when (tab) {
-            0 -> MyBeats(onChosen)
-            1 -> YouTubeSearch()
-            2 -> FreeSites(onOpenSite)
+            0 -> CreateBeat(onChosen)
+            1 -> MyBeats(onChosen)
+            2 -> YouTubeSearch()
+            3 -> FreeSites(onOpenSite)
             else -> ImportTab()
         }
     }

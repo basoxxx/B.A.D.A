@@ -1,0 +1,135 @@
+package app.bada.rapstudio
+
+import android.Manifest
+import android.content.Intent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import app.bada.rapstudio.audio.NativeEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Usa l'app come una persona su un emulatore: genera una base, la ascolta, registra,
+ * cambia stile alla voce ed esporta. Salva uno screenshot a ogni passo in
+ * /sdcard/Android/data/app.bada.rapstudio/files/screens e un riepilogo in report.txt.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppFlowTest {
+    @get:Rule val mic: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val dev = UiDevice.getInstance(inst)
+    private val ctx = inst.targetContext
+    private val out = File(ctx.getExternalFilesDir(null), "screens").apply { deleteRecursively(); mkdirs() }
+    private val report = StringBuilder()
+    private var n = 0
+
+    private fun log(s: String) { report.appendLine(s); File(out, "report.txt").writeText(report.toString()) }
+    private fun shot(name: String) {
+        dev.waitForIdle(); Thread.sleep(400)
+        dev.takeScreenshot(File(out, "%02d_%s.png".format(++n, name)))
+    }
+    private fun find(sel: BySelector, ms: Long = 10_000): UiObject2 =
+        dev.wait(Until.findObject(sel), ms) ?: run { shot("MANCA"); error("Non trovo $sel") }
+    private fun tap(text: String, ms: Long = 10_000) = find(By.textContains(text), ms).click()
+    /** Scorre la schermata finché compare il testo, poi lo tocca. */
+    private fun scrollTap(text: String) {
+        val sel = By.textContains(text)
+        if (dev.findObject(sel) == null) {
+            dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
+                ?.scrollUntil(Direction.DOWN, Until.findObject(sel))
+        }
+        tap(text)
+    }
+    private fun waitNotBusy(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (Studio.busy != null && System.currentTimeMillis() < end) Thread.sleep(250)
+        assertTrue("operazione ancora in corso: ${Studio.busy}", Studio.busy == null)
+        dev.waitForIdle()
+    }
+    private fun dismissPopups() {
+        dev.findObject(By.text("Più tardi"))?.click()   // aggiornamento disponibile (la build di test è vecchia)
+        dev.findObject(By.text("Ho capito"))?.click()   // guida iniziale
+    }
+
+    @Test fun fullSession() {
+        val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(launch)
+        find(By.text("Studio"), 20_000)
+        Thread.sleep(2500); shot("avvio")
+        dismissPopups(); Thread.sleep(500); dismissPopups()
+        log("motore audio: running=${NativeEngine.isRunning()} rate=${Studio.engineRate} latenza=${NativeEngine.latencyFrames()} frame")
+        assertTrue("il motore audio deve partire", NativeEngine.isRunning())
+        shot("studio")
+
+        // --- generatore di basi ---
+        find(By.text("Basi")).click(); find(By.textContains("Crea la tua base")); shot("crea_base")
+        tap("Corta")
+        val t0 = System.currentTimeMillis()
+        scrollTap("Genera base")
+        Thread.sleep(300); shot("generazione_in_corso")
+        waitNotBusy(240_000)
+        log("base generata in ${(System.currentTimeMillis() - t0) / 1000.0} s")
+        find(By.textContains("Pronto a registrare"), 20_000)
+        val b = Studio.beat
+        assertNotNull("la base generata deve essere nello Studio", b)
+        log("base: ${b!!.title}  durata ${b.durationSec}s  bpm ${b.bpm}  tonalità ${b.key}${if (b.minor == true) "m" else ""}")
+        val t1 = System.currentTimeMillis()
+        while (Studio.beatFrames == 0L && System.currentTimeMillis() - t1 < 60_000) Thread.sleep(200)
+        assertTrue("base caricata nel motore", Studio.beatFrames > 0L)
+        Thread.sleep(800); shot("studio_con_base")
+
+        // --- ascolto e registrazione ---
+        val rec = find(By.desc("Registra"))
+        rec.click()
+        Thread.sleep(5000); shot("registrazione")
+        log("durante la registrazione: pitch=${Studio.pitchHz}Hz picco=${NativeEngine.inputPeak()} posizione base=${NativeEngine.beatPosition()}")
+        find(By.desc("Ferma registrazione")).click()
+        val t2 = System.currentTimeMillis()
+        while (Studio.takes.isEmpty() && System.currentTimeMillis() - t2 < 20_000) Thread.sleep(200)
+        assertEquals("una registrazione salvata", 1, Studio.takes.size)
+        val take = Studio.takes[0]
+        log("registrazione: ${take.name}  ${take.seconds}s  latenza ${take.latency}  catena ${take.chainLatency}")
+        assertTrue("registrazione di almeno 4 s", take.seconds > 4)
+        shot("dopo_registrazione")
+
+        // --- pannello avanzato dello Studio ---
+        dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 1f)
+        Thread.sleep(400); shot("studio_controlli")
+
+        // --- registrazioni: cambio stile ed export ---
+        find(By.text("Registrazioni")).click(); find(By.textContains("take 1")).click()
+        Thread.sleep(600); shot("dettaglio_take")
+        scrollTap("Trap melodico")
+        waitNotBusy(120_000)
+        Thread.sleep(500); shot("stile_cambiato")
+        log("stile dopo il cambio: ${Studio.takes[0].fxName}")
+        scrollTap("Esporta e condividi")
+        Thread.sleep(300); shot("export_in_corso")
+        waitNotBusy(180_000)
+        Thread.sleep(2500); shot("condividi")
+        val m4a = File(ctx.cacheDir, "exports").listFiles()?.firstOrNull { it.name.endsWith(".m4a") }
+        assertNotNull("file m4a esportato", m4a)
+        log("export: ${m4a!!.name}  ${m4a.length() / 1024} KB")
+        assertTrue("export non vuoto", m4a.length() > 30_000)
+        dev.pressBack(); Thread.sleep(1000)
+
+        // --- le altre schede ---
+        find(By.text("Basi")).click(); find(By.text("Le mie")).click(); Thread.sleep(600); shot("le_mie_basi")
+        find(By.text("Siti gratis")).click(); Thread.sleep(600); shot("siti_gratis")
+        find(By.text("Impostazioni")).click(); Thread.sleep(600); shot("impostazioni")
+        log("TUTTO OK")
+    }
+}
