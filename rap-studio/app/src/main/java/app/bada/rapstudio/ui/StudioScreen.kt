@@ -39,6 +39,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.*
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.OutlinedTextField
@@ -59,31 +70,242 @@ import app.bada.rapstudio.audio.Param
 import app.bada.rapstudio.audio.Style
 import kotlin.math.roundToInt
 
+/** Schermata di registrazione a tutto schermo: base in alto, visualizzatore al centro, effetti e REC in basso. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioScreen(onPickBeat: () -> Unit) {
     val s = Studio
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        s.engineError?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = Hot.copy(alpha = 0.15f))) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(it, color = Hot)
-                    TextButton(onClick = { s.startEngine() }) { Text("Riprova") }
+    var sheet by rememberSaveable { mutableIntStateOf(0) }  // 0 nessuno, 1 effetti, 2 testo
+    LaunchedEffect(s.beat?.id) { s.loadLyrics() }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B1648), Color(0xFF140E20), Color(0xFF0A0710))))) {
+        Column(Modifier.fillMaxSize()) {
+            s.engineError?.let {
+                Card(Modifier.padding(12.dp), colors = CardDefaults.cardColors(containerColor = Hot.copy(alpha = 0.15f))) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(it, color = Hot)
+                        TextButton(onClick = { s.startEngine() }) { Text("Riprova") }
+                    }
                 }
             }
+            TopBeatBar(onPickBeat)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    s.showGuide -> Box(Modifier.padding(16.dp)) { Guide() }
+                    s.recording && s.lyrics.isNotBlank() -> LyricsOverlay()
+                    else -> Visualizer()
+                }
+            }
+            PresetCarousel()
+            BottomControls(onLyrics = { sheet = 2 }, onFx = { sheet = 1 })
         }
-        if (s.showGuide) Guide()
-        BeatCard(onPickBeat)
-        RecordPanel()
-        LyricsCard()
-        QuickControls()
-        Section("Avanzate: autotune") { AutotuneControls() }
-        Section("Avanzate: voce ed EQ") { VoiceControls() }
-        Section("Avanzate: effetti") { EffectControls() }
-        Section("Ascolto in cassa") { MonitorControls() }
-        Spacer(Modifier.height(24.dp))
+    }
+    if (sheet != 0) {
+        ModalBottomSheet(onDismissRequest = { sheet = 0 }, containerColor = Color(0xFF1B1426)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (sheet == 1) {
+                    Text("Effetti voce", style = MaterialTheme.typography.titleLarge)
+                    MicRow()
+                    QuickControls()
+                    Section("Avanzate: autotune") { AutotuneControls() }
+                    Section("Avanzate: voce ed EQ") { VoiceControls() }
+                    Section("Avanzate: effetti") { EffectControls() }
+                    Section("Ascolto in cassa") { MonitorControls() }
+                } else {
+                    Text("📝 Testo", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        s.lyrics, { s.updateLyrics(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Strofa 1…\nRitornello…") },
+                        minLines = 6, maxLines = 16,
+                    )
+                    Text("Resta salvato con questa base. Mentre registri si vede in grande al centro.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(onClick = { sheet = 0 }, modifier = Modifier.fillMaxWidth()) { Text("Fatto") }
+            }
+        }
+    }
+}
+
+/** Base in alto: titolo (tocca per cambiarla), play, avanzamento. */
+@Composable
+private fun TopBeatBar(onPickBeat: () -> Unit) {
+    val s = Studio
+    val b = s.beat
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.08f))
+                    .clickable(enabled = !s.recording) { onPickBeat() }.padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🎵", fontSize = 16.sp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(b?.title ?: "Scegli una base", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    val info = if (b == null) "o registra a cappella" else listOfNotNull(
+                        b.bpm.takeIf { it > 0 }?.let { "${it.roundToInt()} BPM" },
+                        b.key.takeIf { it >= 0 }?.let { KeyDetect.NOTE_NAMES[it] + if (b.minor) " min" else " mag" },
+                        b.source.label,
+                    ).joinToString(" · ")
+                    Text(info, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (b != null && s.beatLoading == null) {
+                Spacer(Modifier.width(8.dp))
+                RoundButton(if (s.playing) "❚❚" else "▶", if (s.playing) "Pausa" else "Play", 46.dp, enabled = !s.recording) { s.togglePlay() }
+            }
+        }
+        val loading = s.beatLoading
+        if (b != null && loading != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("Preparo la base (tonalità e tempo)…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinearProgressIndicator(progress = { loading }, Modifier.fillMaxWidth().padding(top = 4.dp))
+        } else if (b != null) {
+            val rate = s.engineRate.coerceAtLeast(1)
+            val frac = if (s.beatFrames > 0) s.beatPos.toFloat() / s.beatFrames else 0f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatTime(s.beatPos.toDouble() / rate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Slider(value = frac, onValueChange = { s.seek(it) }, enabled = !s.recording, modifier = Modifier.weight(1f).padding(horizontal = 8.dp).height(28.dp))
+                Text(formatTime(s.beatFrames.toDouble() / rate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Visualizzatore: onda della voce che scorre, alone che pulsa e nota cantata al centro. */
+@Composable
+private fun Visualizer() {
+    val s = Studio
+    val hist = remember { mutableStateListOf<Float>().apply { repeat(64) { add(0f) } } }
+    LaunchedEffect(Unit) {
+        while (true) { hist.removeAt(0); hist.add(s.level.coerceIn(0f, 1f)); kotlinx.coroutines.delay(45) }
+    }
+    val glow by animateFloatAsState(s.level.coerceIn(0f, 1f), label = "glow")
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(vertical = 12.dp)) {
+            val cx = size.width / 2; val cy = size.height / 2
+            val r = minOf(size.width, size.height) * (0.26f + 0.12f * glow)
+            drawCircle(Brush.radialGradient(listOf(Accent.copy(alpha = 0.35f + 0.4f * glow), Color.Transparent), center = Offset(cx, cy), radius = r * 1.6f), r * 1.6f, Offset(cx, cy))
+            drawCircle(Accent.copy(alpha = 0.55f), r, Offset(cx, cy), style = Stroke(width = 3.dp.toPx()))
+            // onda: barre speculari attorno alla linea centrale
+            val n = hist.size
+            val w = size.width / n
+            val bar = Brush.verticalGradient(listOf(Hot, Accent, Hot), startY = cy - size.height * 0.3f, endY = cy + size.height * 0.3f)
+            for (i in 0 until n) {
+                val v = hist[i]
+                val h = 4.dp.toPx() + v * size.height * 0.55f
+                val alpha = 0.25f + 0.75f * i / n
+                drawRoundRect(bar, Offset(i * w + w * 0.2f, cy - h / 2), Size(w * 0.6f, h), CornerRadius(w * 0.3f), alpha = alpha)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val left = s.micCheckLeft
+            if (left != null) {
+                Text("Rappa forte ora…", color = Warn, fontSize = 18.sp)
+                Text("${left.roundToInt().coerceAtLeast(1)}", fontSize = 56.sp, fontWeight = FontWeight.Bold, color = Warn)
+            } else {
+                val note = if (s.pitchHz > 0f) KeyDetect.noteName(s.pitchHz) else "–"
+                Text(note, fontSize = 54.sp, fontWeight = FontWeight.Black, color = if (s.pitchHz > 0f) Color.White else Color.White.copy(alpha = 0.35f))
+                NoteDisplay()
+            }
+        }
+    }
+}
+
+/** Testo in grande mentre registri. */
+@Composable
+private fun LyricsOverlay() {
+    Text(
+        Studio.lyrics, fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+    )
+}
+
+/** Carosello degli effetti voce: bolle rotonde, quella scelta più grande. */
+@Composable
+private fun PresetCarousel() {
+    val s = Studio
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+        verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+    ) {
+        items(Style.ALL) { st ->
+            val sel = s.styleId == st.id
+            val size by animateDpAsState(if (sel) 70.dp else 56.dp, label = "preset")
+            Column(Modifier.width(78.dp).clickable { s.applyStyle(st) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(size).clip(CircleShape)
+                        .background(if (sel) Brush.linearGradient(listOf(Accent, Hot)) else Brush.linearGradient(listOf(Color(0xFF2E2540), Color(0xFF221B30))))
+                        .border(if (sel) 3.dp else 1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text(st.emoji, fontSize = if (sel) 30.sp else 24.sp) }
+                Text(st.name, fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = TextAlign.Center,
+                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+/** Testo · REC · Effetti. */
+@Composable
+private fun BottomControls(onLyrics: () -> Unit, onFx: () -> Unit) {
+    val s = Studio
+    val bg by animateColorAsState(if (s.recording) Hot else Color.White, label = "rec")
+    val rate = s.engineRate.coerceAtLeast(1)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RoundButton("📝", "Testo", 54.dp, enabled = !s.recording, onClick = onLyrics)
+            Text("Testo", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(92.dp).clip(CircleShape).background(bg.copy(alpha = 0.18f)).border(4.dp, bg, CircleShape).testTag("rec")
+                    .semantics { contentDescription = if (s.recording) "Ferma registrazione" else "Registra" }
+                    .clickable(enabled = s.engineRate > 0) { if (s.recording) s.stopRecording() else s.startRecording() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (s.recording) Box(Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Hot))
+                else Box(Modifier.size(66.dp).clip(CircleShape).background(Hot))
+            }
+            Text(
+                if (s.recording) "REC  " + formatTime(s.recFrames.toDouble() / rate) else "Pronto a registrare",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                color = if (s.recording) Hot else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            RoundButton("🎚", "Effetti", 54.dp, onClick = onFx)
+            Text("Effetti", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(icon: String, desc: String, size: androidx.compose.ui.unit.Dp, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 0.1f else 0.04f))
+            .semantics { contentDescription = desc }.clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(icon, fontSize = 20.sp, color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f)) }
+}
+
+/** Uscita audio e "Regola mic" (nel pannello effetti). */
+@Composable
+private fun MicRow() {
+    val s = Studio
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (s.outputName.isNotBlank()) "Uscita: ${s.outputName} (mono)" else "",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
+        OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("🎚 Regola mic") }
     }
 }
 
@@ -157,113 +379,6 @@ fun SourceBadge(source: app.bada.rapstudio.data.Source) {
         source.label, fontSize = 11.sp, color = c, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.border(1.dp, c, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
     )
-}
-
-/**
- * Palco di registrazione: nota cantata in grande, carosello degli effetti voce a bolle
- * e grande pulsante rosso al centro. Tutto quello che serve mentre rappi, senza scorrere.
- */
-@Composable
-private fun RecordPanel() {
-    val s = Studio
-    val bg by animateColorAsState(if (s.recording) Hot else Color(0xFF3A2F4D), label = "rec")
-    val rate = s.engineRate.coerceAtLeast(1)
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1527))) {
-        Column(
-            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Accent.copy(alpha = 0.18f), Color.Transparent)))
-                .padding(vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // nota cantata, enorme
-            val on = s.params[Param.AUTOTUNE_ON] > 0.5f
-            val note = if (s.pitchHz > 0f) KeyDetect.noteName(s.pitchHz) else "–"
-            Text(note, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = if (s.pitchHz > 0f) Color.White else Color.White.copy(alpha = 0.3f))
-            NoteDisplay()
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.padding(horizontal = 24.dp)) { LevelMeter(s.level) }
-            Spacer(Modifier.height(14.dp))
-            // carosello effetti voce
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                items(Style.ALL) { st ->
-                    val sel = s.styleId == st.id
-                    Column(Modifier.width(76.dp).clickable { s.applyStyle(st) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(62.dp).clip(CircleShape)
-                                .background(if (sel) Accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.07f))
-                                .border(if (sel) 3.dp else 1.dp, if (sel) Accent else Color.White.copy(alpha = 0.15f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(st.emoji, fontSize = 26.sp) }
-                        Text(st.name, fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = TextAlign.Center,
-                            color = if (sel) Accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-            }
-            if (!on) Text("Autotune spento", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else if (s.styleId == null) Text("Effetto regolato a mano", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(16.dp))
-            // grande pulsante di registrazione
-            Box(
-                Modifier.size(104.dp).clip(CircleShape).background(bg).border(4.dp, Color.White.copy(alpha = 0.85f), CircleShape).testTag("rec")
-                    .semantics { contentDescription = if (s.recording) "Ferma registrazione" else "Registra" }
-                    .clickable(enabled = s.engineRate > 0) { if (s.recording) s.stopRecording() else s.startRecording() },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (s.recording) Box(Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(Color.White))
-                else Box(Modifier.size(40.dp).clip(CircleShape).background(Hot))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (s.recording) "REC  " + formatTime(s.recFrames.toDouble() / rate) else "Pronto a registrare",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (s.recording) Hot else MaterialTheme.colorScheme.onSurface,
-            )
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                val left = s.micCheckLeft
-                if (left != null) {
-                    Text("Rappa forte ora… ${left.roundToInt().coerceAtLeast(1)}", color = Warn, modifier = Modifier.weight(1f))
-                } else {
-                    Text(
-                        if (s.outputName.isNotBlank()) "Uscita: ${s.outputName} (mono)" else "",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    TextButton(onClick = { s.startMicCheck() }, enabled = !s.recording) { Text("🎚 Regola mic") }
-                }
-            }
-        }
-    }
-}
-
-/** Blocco testi: si scrive qui, e mentre registri il testo diventa grande per leggerlo rappando. */
-@Composable
-private fun LyricsCard() {
-    val s = Studio
-    LaunchedEffect(s.beat?.id) { s.loadLyrics() }
-    var open by rememberSaveable { mutableStateOf(false) }
-    val show = open || s.recording && s.lyrics.isNotBlank()
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-                Text("📝 Testo", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                val lines = s.lyrics.lines().count { it.isNotBlank() }
-                if (!show) Text(if (lines == 0) "scrivi le tue barre" else "$lines righe", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (show) "  ▲" else "  ▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (!show) return@Column
-            if (s.recording) {
-                Text(s.lyrics, fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(vertical = 8.dp))
-            } else {
-                OutlinedTextField(
-                    s.lyrics, { s.updateLyrics(it) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    placeholder = { Text("Strofa 1…\nRitornello…") },
-                    minLines = 4, maxLines = 14,
-                )
-                Text("Il testo resta salvato con questa base. Mentre registri si vede in grande.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
 }
 
 @Composable

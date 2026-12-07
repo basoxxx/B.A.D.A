@@ -73,6 +73,21 @@ class AppFlowTest {
         dev.findObject(By.text("Ho capito"))?.click()   // guida iniziale
     }
 
+    /** Chiude il pannello in basso con "Fatto" (scorrendo il pannello se serve). Mai "indietro": uscirebbe dall'app. */
+    private fun closeSheet() {
+        repeat(3) {
+            var fatto = dev.findObject(By.text("Fatto"))
+            if (fatto == null) {
+                dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
+                    ?.scrollUntil(Direction.DOWN, Until.findObject(By.text("Fatto")))
+                fatto = dev.findObject(By.text("Fatto"))
+            }
+            if (fatto == null) return@repeat
+            fatto.click(); Thread.sleep(800)
+        }
+        find(By.desc("Registra"))
+    }
+
     @Test fun fullSession() {
         val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(launch)
@@ -103,14 +118,11 @@ class AppFlowTest {
         assertTrue("stile scelto: ${b.title}", b.title.startsWith(BeatGen.Style.BOOMBAP.label))
 
         // --- blocco testi ---
-        scrollTap("📝 Testo")
+        find(By.desc("Testo")).click()
         find(By.clazz("android.widget.EditText")).text = "Prima barra sulla base boom bap\nSeconda barra, flow pulito"
-        Thread.sleep(500)
-        // chiude la tastiera solo se è aperta (un "indietro" in più uscirebbe dall'app)
-        if (dev.findObject(By.text("Studio")) == null) { dev.pressBack(); Thread.sleep(500) }
+        Thread.sleep(500); shot("testo")
         assertTrue("testo salvato", Studio.lyrics.startsWith("Prima barra"))
-        shot("testo")
-        dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.UP, 1f)
+        closeSheet()
 
         // --- ascolto e registrazione ---
         val rec = find(By.desc("Registra"))
@@ -130,8 +142,10 @@ class AppFlowTest {
         shot("dopo_registrazione")
 
         // --- pannello avanzato dello Studio ---
+        find(By.desc("Effetti")).click(); Thread.sleep(800); shot("effetti")
         dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 1f)
-        Thread.sleep(400); shot("studio_controlli")
+        Thread.sleep(400); shot("effetti_avanzate")
+        closeSheet()
 
         // --- registrazioni: cambio stile ed export ---
         find(By.text("Canzoni")).click(); find(By.textContains("take 1")).click()
