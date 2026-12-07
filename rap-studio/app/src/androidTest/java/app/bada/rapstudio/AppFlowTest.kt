@@ -41,8 +41,16 @@ class AppFlowTest {
         dev.waitForIdle(); Thread.sleep(400)
         dev.takeScreenshot(File(out, "%02d_%s.png".format(++n, name)))
     }
-    private fun find(sel: BySelector, ms: Long = 10_000): UiObject2 =
-        dev.wait(Until.findObject(sel), ms) ?: run { shot("MANCA"); error("Non trovo $sel") }
+    private fun find(sel: BySelector, ms: Long = 10_000): UiObject2 {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            dev.findObject(sel)?.let { return it }
+            // l'emulatore a volte mostra "X isn't responding" del sistema: si chiude e si va avanti
+            (dev.findObject(By.text("Wait")) ?: dev.findObject(By.text("Attendi")))?.click()
+            Thread.sleep(300)
+        }
+        shot("MANCA"); error("Non trovo $sel")
+    }
     private fun tap(text: String, ms: Long = 10_000) = find(By.textContains(text), ms).click()
     /** Scorre la schermata finché compare il testo, poi lo tocca. */
     private fun scrollTap(text: String) {
