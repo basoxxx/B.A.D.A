@@ -47,7 +47,7 @@ private:
 
 class Engine : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
 public:
-    Engine() : ring_(1 << 21) {}  // circa 43 s a 48 kHz: il thread Kotlin svuota ogni 50 ms
+    Engine() : ring_(1 << 21), dryRing_(1 << 21) {}  // circa 43 s a 48 kHz: il thread Kotlin svuota ogni 50 ms
 
     int start(int requestedRate) {
         std::lock_guard<std::mutex> g(streamLock_);
@@ -142,7 +142,8 @@ public:
             float mic = i < int(inBuf_.size()) ? inBuf_[i] : 0.f;
             peak = std::max(peak, std::fabs(mic));
             float voice = chain_.process(mic);
-            if (rec) ring_.push(voice);
+            if (i == 0) chainLatency_.store(chain_.latency());
+            if (rec) { ring_.push(voice); dryRing_.push(mic); }
             float b = 0;
             if (beatOk && pos < frames) {
                 b = (beat_[size_t(pos) * 2] + beat_[size_t(pos) * 2 + 1]) * (0.5f / 32768.f);  // somma mono
@@ -188,12 +189,14 @@ public:
     bool beatPlaying() const { return beatPlaying_.load(); }
     bool takeBeatEnded() { return beatEnded_.exchange(false); }
 
-    void startRecording() { ring_.reset(); recordPending_.store(true); }
+    void startRecording() { ring_.reset(); dryRing_.reset(); recordPending_.store(true); }
     void stopRecording() { recording_.store(false); recordPending_.store(false); }
     bool isRecording() const { return recording_.load() || recordPending_.load(); }
     int64_t recordStartBeatPos() const { return recStartBeatPos_.load(); }
     int readRecorded(float* out, int max) { return ring_.pop(out, max); }
-    bool takeOverflow() { return ring_.takeOverflow(); }
+    int readRecordedDry(float* out, int max) { return dryRing_.pop(out, max); }
+    bool takeOverflow() { return ring_.takeOverflow() | dryRing_.takeOverflow(); }
+    int chainLatency() const { return chainLatency_.load(); }
 
     // Ritardo tra il suono che esce e la voce che rientra, in campioni (stima di Oboe).
     int latencyFrames() {
@@ -227,7 +230,8 @@ private:
     std::vector<float> inBuf_;
     int rate_ = 48000, outChannels_ = 2;
     dsp::VoiceChain chain_;
-    Ring ring_;
+    Ring ring_, dryRing_;
+    std::atomic<int> chainLatency_{0};
 
     std::mutex beatLock_;
     std::vector<int16_t> beat_;  // stereo interleaved, già al sample rate del motore
@@ -275,6 +279,28 @@ FN(jint, readRecorded)(JNIEnv* env, jobject, jfloatArray out) {
     int got = engine().readRecorded(p, n);
     env->ReleaseFloatArrayElements(out, p, 0);
     return got;
+}
+FN(jint, readRecordedDry)(JNIEnv* env, jobject, jfloatArray out) {
+    jsize n = env->GetArrayLength(out);
+    jfloat* p = env->GetFloatArrayElements(out, nullptr);
+    int got = engine().readRecordedDry(p, n);
+    env->ReleaseFloatArrayElements(out, p, 0);
+    return got;
+}
+FN(jint, chainLatency)(JNIEnv*, jobject) { return engine().chainLatency(); }
+
+// Voce pulita -> voce con effetti, per cambiare stile dopo aver registrato.
+FN(jfloatArray, processOffline)(JNIEnv* env, jobject, jfloatArray input, jfloatArray params, jint rate, jint tail) {
+    jsize n = env->GetArrayLength(input);
+    std::vector<float> in(static_cast<size_t>(n)), p(static_cast<size_t>(dsp::P_COUNT));
+    for (int i = 0; i < dsp::P_COUNT; ++i) p[size_t(i)] = dsp::defaultParams()[i];
+    env->GetFloatArrayRegion(input, 0, n, in.data());
+    jsize np = std::min<jsize>(env->GetArrayLength(params), dsp::P_COUNT);
+    env->GetFloatArrayRegion(params, 0, np, p.data());
+    std::vector<float> out = dsp::processOffline(in.data(), in.size(), p.data(), float(rate), size_t(std::max(0, tail)));
+    jfloatArray res = env->NewFloatArray(jsize(out.size()));
+    if (res) env->SetFloatArrayRegion(res, 0, jsize(out.size()), out.data());
+    return res;
 }
 FN(jboolean, takeOverflow)(JNIEnv*, jobject) { return engine().takeOverflow(); }
 FN(jint, latencyFrames)(JNIEnv*, jobject) { return engine().latencyFrames(); }

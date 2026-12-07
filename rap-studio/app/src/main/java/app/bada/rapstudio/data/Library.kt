@@ -44,6 +44,7 @@ data class Beat(
     val key: Int = -1,          // tonica 0..11, -1 = non rilevata
     val minor: Boolean = false,
     val addedAt: Long = System.currentTimeMillis(),
+    val bpm: Float = 0f,        // 0 = non rilevato
 ) {
     /** Crediti da mettere quando si condivide: NCS e Creative Commons li chiedono. */
     fun credit(): String = buildString {
@@ -59,10 +60,11 @@ data class Beat(
 
     fun toJson() = JSONObject().put("id", id).put("title", title).put("artist", artist).put("source", source.name)
         .put("sourceUrl", sourceUrl ?: "").put("file", file).put("duration", durationSec).put("key", key)
-        .put("minor", minor).put("addedAt", addedAt)
+        .put("minor", minor).put("addedAt", addedAt).put("bpm", bpm.toDouble())
 
     companion object {
         fun fromJson(o: JSONObject) = Beat(
+            bpm = o.optDouble("bpm", 0.0).toFloat(),
             id = o.getString("id"), title = o.optString("title"), artist = o.optString("artist"),
             source = runCatching { Source.valueOf(o.optString("source")) }.getOrDefault(Source.FILE),
             sourceUrl = o.optString("sourceUrl").ifBlank { null }, file = o.getString("file"),
@@ -83,12 +85,21 @@ data class Take(
     val beatGain: Float = 0.8f,
     val voiceGain: Float = 1f,
     val createdAt: Long = System.currentTimeMillis(),
+    val chainLatency: Int = 0,        // ritardo dell'autotune già dentro la voce registrata con effetti
+    val recParams: List<Float>? = null, // effetti usati mentre si registrava
+    val fx: List<Float>? = null,      // effetti scelti dopo (si rielabora la voce pulita); null = come registrato
+    val fxName: String? = null,
 ) {
     val seconds: Double get() = frames.toDouble() / rate
 
     fun toJson() = JSONObject().put("id", id).put("name", name).put("beatId", beatId ?: "").put("rate", rate)
         .put("beatStart", beatStart).put("latency", latency).put("frames", frames)
         .put("beatGain", beatGain.toDouble()).put("voiceGain", voiceGain.toDouble()).put("createdAt", createdAt)
+        .put("chainLatency", chainLatency).put("fxName", fxName ?: "")
+        .apply {
+            recParams?.let { put("recParams", JSONArray(it.map(Float::toDouble))) }
+            fx?.let { put("fx", JSONArray(it.map(Float::toDouble))) }
+        }
 
     companion object {
         fun fromJson(o: JSONObject) = Take(
@@ -96,7 +107,11 @@ data class Take(
             rate = o.optInt("rate", 48000), beatStart = o.optLong("beatStart"), latency = o.optInt("latency"),
             frames = o.optLong("frames"), beatGain = o.optDouble("beatGain", 0.8).toFloat(),
             voiceGain = o.optDouble("voiceGain", 1.0).toFloat(), createdAt = o.optLong("createdAt"),
+            chainLatency = o.optInt("chainLatency", 0), recParams = floats(o.optJSONArray("recParams")),
+            fx = floats(o.optJSONArray("fx")), fxName = o.optString("fxName").ifBlank { null },
         )
+
+        private fun floats(a: JSONArray?): List<Float>? = a?.let { arr -> (0 until arr.length()).map { arr.getDouble(it).toFloat() } }
     }
 }
 
@@ -114,6 +129,7 @@ class Library(ctx: Context) {
     fun beat(id: String?): Beat? = id?.let { i -> beats().firstOrNull { it.id == i } }
     fun beatFile(b: Beat) = File(beatsDir, b.file)
     fun takeFile(t: Take) = File(takesDir, "${t.id}.wav")
+    fun takeDryFile(t: Take) = File(takesDir, "${t.id}_dry.wav")
     fun pcmCache(b: Beat, rate: Int) = File(cacheDir, "${b.id}_$rate.pcm")
 
     fun newId(): String = UUID.randomUUID().toString().take(8)
@@ -129,6 +145,7 @@ class Library(ctx: Context) {
 
     @Synchronized fun deleteTake(t: Take) {
         takeFile(t).delete()
+        takeDryFile(t).delete()
         write(takesIndex, takes().filter { it.id != t.id }) { it.toJson() }
     }
 

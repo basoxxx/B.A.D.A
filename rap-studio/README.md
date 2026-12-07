@@ -17,9 +17,11 @@ Il Bluetooth funziona solo per ascoltare: per registrare ha troppo ritardo.
 
 ## Cosa fa
 
-- **Studio**: base in sottofondo, voce in diretta con autotune (tonalità, scala, velocità, intensità), EQ a 3 bande, compressore, riverbero, preset (Trap, Melodico, Naturale, Rap secco). La tonalità della base viene stimata in automatico.
+- **Studio**: base in sottofondo e voce in diretta. Si sceglie uno **stile voce** (Trap Auto-Tune, Trap melodico, Armonie, Drill, Rap pulito, Voce naturale, Radio/Lo-fi) e si ritocca con 5 manopole semplici: Autotune, Brillantezza, Corpo, Spazio, Volume base. "Regola mic" imposta da solo il volume del microfono.
+- **Autotune PSOLA**: cambia la nota senza cambiare il timbro (niente voce da scoiattolo), nota stabile anche con il vibrato, velocità da naturale (250 ms) a robot, armonie automatiche in scala (terza, quinta, ottava sotto/sopra). Tonalità e BPM vengono presi dalla base in automatico.
+- **Catena voce da studio**: noise gate, pulizia del rimbombo, EQ (corpo/presenza/aria), de-esser, compressore con ginocchio morbido, saturazione, doppia voce, eco a tempo con la base, riverbero con pre-delay.
 - **Basi**: ricerca su YouTube e download dell'audio con [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor); browser interno per NCS, Pixabay Music, Free Music Archive, ccMixter e Looperman (ogni download diventa una base); import da file, da link o da "Condividi" di qualsiasi app.
-- **Registrazioni**: ascolto, volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
+- **Registrazioni**: viene salvata anche la voce pulita, quindi **stile e tonalità si cambiano dopo aver registrato**. Volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
 
 ## Licenze delle basi
 
@@ -33,9 +35,10 @@ Scaricare da YouTube va contro i loro termini di servizio: è una scelta dell'ut
 cd rap-studio
 gradle testDebugUnitTest assembleRelease          # serve Android SDK + NDK 27
 g++ -O2 -std=c++17 -Iapp/src/main/cpp tests/dsp_test.cpp && ./a.out   # test del motore audio sul PC
+./a.out --wav cartella                                                  # scrive esempi audio dell'autotune
 ```
 
-- `app/src/main/cpp/dsp.h`: catena voce (YIN + pitch shifter, biquad, compressore, riverbero), C++ puro.
+- `app/src/main/cpp/dsp.h`: catena voce (YIN, PSOLA con armonie, gate, EQ, de-esser, compressore, doppia voce, eco, riverbero), C++ puro. `processOffline` riapplica gli effetti a una voce pulita.
 - `app/src/main/cpp/engine.cpp`: Oboe a bassa latenza, mix mono con la base, registrazione senza perdite.
 - CI: `.github/workflows/rapstudio.yml` parte solo se cambia `rap-studio/` e pubblica la release `studio-v1.0.N`
   (`--latest=false`, così l'aggiornamento di Offtrack continua a vedere solo le sue).

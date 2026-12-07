@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bada.rapstudio.Studio
 import app.bada.rapstudio.data.Take
+import app.bada.rapstudio.audio.KeyDetect
+import app.bada.rapstudio.audio.Param
+import app.bada.rapstudio.audio.Style
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -129,6 +134,7 @@ private fun TakeDetail(t: Take, launch: (Intent) -> Unit, onRename: () -> Unit, 
                 Text("%+.0f ms".format(syncMs), Modifier.width(56.dp), fontSize = 13.sp)
             }
         }
+        if (s.canRestyle(t)) RestylePanel(t)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             Button(onClick = { s.exportAndShare(t, launch) }) { Text("Esporta e condividi") }
             OutlinedButton(onClick = onRename) { Text("Rinomina") }
@@ -139,4 +145,28 @@ private fun TakeDetail(t: Take, launch: (Intent) -> Unit, onRename: () -> Unit, 
                 fontSize = 12.sp, color = Warn)
         }
     }
+}
+
+/** Stile e tonalità cambiabili dopo: si rielabora la voce pulita salvata durante la registrazione. */
+@Composable
+private fun RestylePanel(t: Take) {
+    val s = Studio
+    var keyDialog by remember { mutableStateOf(false) }
+    Text("Stile voce: " + (if (t.fx == null) "come registrato" + (t.fxName?.let { " ($it)" } ?: "") else t.fxName ?: "personalizzato"),
+        fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+        item { FilterChip(selected = t.fx == null, onClick = { s.restyleTake(t, null) }, label = { Text("Originale") }) }
+        items(Style.ALL) { st ->
+            FilterChip(selected = t.fx != null && t.fxName == st.name, onClick = { s.restyleTake(t, st) }, label = { Text("${st.emoji} ${st.name}") })
+        }
+    }
+    val p = (t.fx ?: t.recParams)!!
+    val k = p[Param.KEY].toInt().coerceIn(0, 11)
+    val m = p[Param.MODE].toInt()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Tonalità autotune: " + if (m == 2) "tutte le note" else "${KeyDetect.NOTE_NAMES[k]} ${if (m == 1) "minore" else "maggiore"}",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        TextButton(onClick = { keyDialog = true }) { Text("Cambia") }
+    }
+    if (keyDialog) KeyDialog(key = k, mode = m, auto = null, onAuto = {}, onPick = { nk, nm -> s.retuneTake(t, nk, nm) }, onDismiss = { keyDialog = false })
 }

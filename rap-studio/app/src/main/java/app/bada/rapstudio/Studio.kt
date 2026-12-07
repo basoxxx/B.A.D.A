@@ -25,6 +25,8 @@ import app.bada.rapstudio.audio.Mixer
 import app.bada.rapstudio.audio.NativeEngine
 import app.bada.rapstudio.audio.Param
 import app.bada.rapstudio.audio.Pcm
+import app.bada.rapstudio.audio.Style
+import app.bada.rapstudio.audio.Tempo
 import app.bada.rapstudio.audio.PcmCodec
 import app.bada.rapstudio.audio.WavWriter
 import app.bada.rapstudio.data.Beat
@@ -65,8 +67,13 @@ object Studio {
     var latencyOffsetMs by mutableIntStateOf(0)
     var previewing by mutableStateOf<String?>(null)  // id della base o registrazione in ascolto
     var ytFallback by mutableStateOf<YouTube.DownloadFailed?>(null)
+    var styleId by mutableStateOf<String?>(null)      // stile voce scelto (null = regolato a mano)
+    var autoKey by mutableStateOf(true)               // tonalità e BPM presi dalla base
+    var micCheckLeft by mutableStateOf<Float?>(null)  // regolazione automatica del mic in corso: secondi rimasti
+    var showGuide by mutableStateOf(true)
 
-    private val DEFAULTS = floatArrayOf(0f, 1f, 0f, 1f, 0.8f, 1f, 0f, 2f, 3f, 0.5f, 0.15f, 0.8f, 1f, 1f)
+    private var micCheckEnd = 0L
+    private var micCheckPeak = 0f
     private var loadedRate = 0
     private var writer: Thread? = null
     private var player: MediaPlayer? = null
@@ -77,7 +84,11 @@ object Studio {
         lib = Library(app)
         val p = prefs()
         params.clear()
-        for (i in 0 until Param.COUNT) params.add(p.getFloat("p$i", DEFAULTS[i]))
+        for (i in 0 until Param.COUNT) params.add(p.getFloat("p$i", Param.DEFAULTS[i]))
+        styleId = p.getString("style", if (p.contains("p0")) null else "trap")
+        if (!p.contains("p0")) Style.byId("trap")?.let { st -> st.applyTo(params.toFloatArray()).forEachIndexed { i, v -> params[i] = v } }
+        autoKey = p.getBoolean("auto_key", true)
+        showGuide = p.getBoolean("guide", true)
         latencyOffsetMs = p.getInt("latency_offset_ms", 0)
         refresh()
         beat = lib.beat(p.getString("beat", null))
@@ -157,27 +168,66 @@ object Studio {
         beatPos = NativeEngine.beatPosition()
         playing = NativeEngine.isBeatPlaying()
         level = NativeEngine.inputPeak()
+        micCheckLeft?.let {
+            micCheckPeak = maxOf(micCheckPeak, level)
+            val left = (micCheckEnd - System.currentTimeMillis()) / 1000f
+            if (left > 0) micCheckLeft = left else finishMicCheck()
+        }
         pitchHz = NativeEngine.pitchHz()
         correction = NativeEngine.correction()
         if (NativeEngine.takeBeatEnded() && recording) stopRecording()
         if (NativeEngine.takeOverflow()) toast("Telefono troppo lento: un pezzo di registrazione è andato perso")
     }
 
-    fun setParam(id: Int, v: Float) {
+    /** [manual] = l'utente ha toccato una regolazione: lo stile diventa "personalizzato". */
+    fun setParam(id: Int, v: Float, manual: Boolean = true) {
+        if (params[id] == v) return
         params[id] = v
         NativeEngine.setParam(id, v)
         prefs().edit().putFloat("p$id", v).apply()
+        if (manual && id in Param.FX && styleId != null) { styleId = null; prefs().edit().remove("style").apply() }
     }
 
-    fun applyPreset(name: String) {
-        val v = when (name) {
-            "Trap" -> mapOf(Param.AUTOTUNE_ON to 1f, Param.SPEED to 1f, Param.AMOUNT to 1f, Param.EQ_LOW to 0f, Param.EQ_MID to 2f, Param.EQ_HIGH to 4f, Param.COMP to 0.6f, Param.REVERB to 0.2f)
-            "Melodico" -> mapOf(Param.AUTOTUNE_ON to 1f, Param.SPEED to 0.6f, Param.AMOUNT to 0.9f, Param.EQ_LOW to 0f, Param.EQ_MID to 1f, Param.EQ_HIGH to 3f, Param.COMP to 0.5f, Param.REVERB to 0.35f)
-            "Naturale" -> mapOf(Param.AUTOTUNE_ON to 1f, Param.SPEED to 0.3f, Param.AMOUNT to 0.5f, Param.EQ_LOW to 0f, Param.EQ_MID to 1f, Param.EQ_HIGH to 2f, Param.COMP to 0.4f, Param.REVERB to 0.1f)
-            "Rap secco" -> mapOf(Param.AUTOTUNE_ON to 0f, Param.EQ_LOW to -1f, Param.EQ_MID to 3f, Param.EQ_HIGH to 2f, Param.COMP to 0.7f, Param.REVERB to 0.05f)
-            else -> emptyMap()
+    fun applyStyle(st: Style) {
+        st.applyTo(params.toFloatArray()).forEachIndexed { i, v -> setParam(i, v, manual = false) }
+        styleId = st.id
+        prefs().edit().putString("style", st.id).apply()
+    }
+
+    fun useAutoKey(on: Boolean) {
+        autoKey = on
+        prefs().edit().putBoolean("auto_key", on).apply()
+        if (on) beat?.let { applyBeatAnalysis(it) }
+    }
+
+    fun hideGuide() { showGuide = false; prefs().edit().putBoolean("guide", false).apply() }
+
+    /** Tonalità e BPM della base dentro autotune ed eco, se l'utente lo vuole. */
+    private fun applyBeatAnalysis(b: Beat) {
+        if (!autoKey) return
+        if (b.key >= 0) {
+            setParam(Param.KEY, b.key.toFloat(), manual = false)
+            setParam(Param.MODE, if (b.minor) 1f else 0f, manual = false)
         }
-        v.forEach { (k, x) -> setParam(k, x) }
+        if (b.bpm > 0) setParam(Param.ECHO_MS, Tempo.echoMs(b.bpm), manual = false)
+    }
+
+    /** 4 secondi di prova: si rappa forte e il guadagno del mic si regola da solo. */
+    fun startMicCheck() {
+        if (engineRate <= 0) { toast("Il microfono non è attivo"); return }
+        micCheckPeak = 0f
+        micCheckEnd = System.currentTimeMillis() + 4000
+        micCheckLeft = 4f
+    }
+
+    private fun finishMicCheck() {
+        micCheckLeft = null
+        val peak = micCheckPeak
+        if (peak < 0.003f) { toast("Non sento niente: controlla che il microfono sia collegato"); return }
+        // picco della voce a circa -8 dBFS dopo il guadagno: spazio per le urla, niente distorsione
+        val db = (20 * kotlin.math.log10(0.4f / peak)).coerceIn(-12f, 18f)
+        setParam(Param.INPUT_GAIN, Math.round(db).toFloat(), manual = false)
+        toast("Volume mic regolato: ${"%+d".format(Math.round(db))} dB")
     }
 
     fun setLatencyOffset(ms: Int) {
@@ -203,10 +253,14 @@ object Studio {
                 val pcm = beatPcm(b, rate) { p -> main.post { beatLoading = p } }
                 NativeEngine.loadBeat(pcm.data)
                 loadedRate = rate
-                val withKey = if (b.key < 0) KeyDetect.detect(pcm)?.let { k ->
-                    b.copy(key = k.tonic, minor = k.minor).also { lib.saveBeat(it) }
-                } ?: b else b
+                val stored = lib.beat(b.id) ?: b  // beatPcm può aver appena salvato la durata
+                var analyzed = stored
+                if (stored.key < 0) KeyDetect.detect(pcm)?.let { k -> analyzed = analyzed.copy(key = k.tonic, minor = k.minor) }
+                if (stored.bpm <= 0f) Tempo.detect(pcm)?.let { bpm -> analyzed = analyzed.copy(bpm = bpm) }
+                if (analyzed != stored) lib.saveBeat(analyzed)
+                val withKey = analyzed
                 main.post {
+                    applyBeatAnalysis(withKey)
                     beatFrames = pcm.frames.toLong()
                     beatPos = 0
                     beatLoading = null
@@ -256,21 +310,31 @@ object Studio {
         val rate = engineRate
         val id = lib.newId()
         val file = File(lib.takesDir, "$id.wav")
+        val dryFile = File(lib.takesDir, "${id}_dry.wav")
+        val recParams = params.toList()
         if (beat != null && beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames - rate) NativeEngine.seekBeat(0)
         NativeEngine.startRecording()
         if (beat != null) NativeEngine.setBeatPlaying(true)
         recording = true
         recFrames = 0
         val beatAtStart = beat
+        val styleAtStart = styleId
         writer = thread(name = "rec-writer") {
             val buf = FloatArray(8192)
+            val dryBuf = FloatArray(8192)
+            var chainLat = 0
             WavWriter(file, rate).use { w ->
-                while (true) {
-                    val stillRecording = NativeEngine.isRecording()
-                    val n = NativeEngine.readRecorded(buf)
-                    if (n > 0) { w.write(buf, n); val f = w.frames; main.post { recFrames = f } }
-                    else if (!stillRecording) break
-                    else Thread.sleep(20)
+                WavWriter(dryFile, rate).use { dw ->
+                    while (true) {
+                        val stillRecording = NativeEngine.isRecording()
+                        chainLat = maxOf(chainLat, NativeEngine.chainLatency())
+                        val n = NativeEngine.readRecorded(buf)
+                        val nd = NativeEngine.readRecordedDry(dryBuf)
+                        if (nd > 0) dw.write(dryBuf, nd)
+                        if (n > 0) { w.write(buf, n); val f = w.frames; main.post { recFrames = f } }
+                        else if (nd <= 0 && !stillRecording) break
+                        else if (n <= 0) Thread.sleep(20)
+                    }
                 }
             }
             val take = Take(
@@ -283,6 +347,9 @@ object Studio {
                 frames = file.length().minus(44).coerceAtLeast(0) / 2,
                 beatGain = params[Param.BEAT_GAIN],
                 voiceGain = 1f,
+                chainLatency = chainLat,
+                recParams = recParams,
+                fxName = Style.byId(styleAtStart)?.name,
             )
             lib.saveTake(take)
             main.post { refresh(); toast("Registrazione salvata") }
@@ -393,10 +460,37 @@ object Studio {
     }
 
     private fun render(t: Take): Mixer.Stereo {
-        val vocal = WavWriter.readMono(lib.takeFile(t))
+        val dry = lib.takeDryFile(t)
+        val fx = t.fx
+        // effetti cambiati dopo: si rielabora la voce pulita (il ritardo dell'autotune è già tolto)
+        val (vocal, shift) = if (fx != null && dry.exists()) {
+            NativeEngine.processOffline(WavWriter.readMono(dry), fx.toFloatArray(), t.rate, t.rate) to t.latency
+        } else {
+            WavWriter.readMono(lib.takeFile(t)) to t.latency + t.chainLatency
+        }
         val b = lib.beat(t.beatId)
         val pcm = b?.let { runCatching { beatPcm(it, t.rate) }.getOrNull() }
-        return Mixer.mix(vocal, pcm, t.beatStart, t.latency, t.beatGain, t.voiceGain, t.rate)
+        return Mixer.mix(vocal, pcm, t.beatStart, shift, t.beatGain, t.voiceGain, t.rate * 3 / 2)
+    }
+
+    fun canRestyle(t: Take) = t.recParams != null && lib.takeDryFile(t).exists()
+
+    /** Cambia lo stile voce di una registrazione già fatta; null = torna a come era stata registrata. */
+    fun restyleTake(t: Take, st: Style?) {
+        val base = (t.fx ?: t.recParams)?.toFloatArray() ?: return
+        val updated = if (st == null) t.copy(fx = null)
+        else t.copy(fx = st.applyTo(base).toList(), fxName = st.name)
+        updateTake(updated)
+        previewTake(updated)
+    }
+
+    /** Cambia la tonalità dell'autotune di una registrazione già fatta. */
+    fun retuneTake(t: Take, key: Int, mode: Int) {
+        val base = (t.fx ?: t.recParams)?.toFloatArray() ?: return
+        base[Param.KEY] = key.toFloat(); base[Param.MODE] = mode.toFloat()
+        val updated = t.copy(fx = base.toList(), fxName = t.fxName)
+        updateTake(updated)
+        previewTake(updated)
     }
 
     fun updateTake(t: Take) { lib.saveTake(t); refresh() }

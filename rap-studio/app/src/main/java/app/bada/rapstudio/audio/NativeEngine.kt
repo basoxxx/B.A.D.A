@@ -25,6 +25,12 @@ object NativeEngine {
     external fun isRecording(): Boolean
     external fun recordStartBeatPosition(): Long
     external fun readRecorded(out: FloatArray): Int
+    /** Voce pulita (senza effetti) registrata in parallelo: serve a cambiare stile dopo. */
+    external fun readRecordedDry(out: FloatArray): Int
+    /** Ritardo della catena voce in campioni (l'autotune PSOLA guarda ~30 ms avanti). */
+    external fun chainLatency(): Int
+    /** Applica la catena voce a una registrazione intera; ritardo già tolto, [tail] campioni di coda aggiunti. */
+    external fun processOffline(input: FloatArray, params: FloatArray, rate: Int, tail: Int): FloatArray
     external fun takeOverflow(): Boolean
     external fun latencyFrames(): Int
 
@@ -50,5 +56,23 @@ object Param {
     const val BEAT_GAIN = 11
     const val VOICE_GAIN = 12
     const val MONITOR = 13
-    const val COUNT = 14
+    const val GATE = 14
+    const val DEESS = 15
+    const val WARMTH = 16
+    const val DOUBLE = 17
+    const val ECHO = 18
+    const val ECHO_MS = 19
+    const val HARMONY = 20
+    const val HARMONY_MIX = 21
+    const val CLEAN = 22
+    const val COUNT = 23
+
+    /** Valori iniziali: identici a defaultParams() di dsp.h. */
+    val DEFAULTS = floatArrayOf(
+        0f, 1f, 0f, 1f, 0.8f, 1f, 0f, 2f, 3f, 0.5f, 0.15f, 0.8f, 1f, 1f,
+        0.3f, 0.4f, 0.2f, 0f, 0f, 375f, 0f, 0.5f, 0.5f,
+    )
+
+    /** Parametri di effetto (quelli che uno stile imposta): non volumi, ascolto, tonalità né guadagno mic. */
+    val FX = listOf(AUTOTUNE_ON, SPEED, AMOUNT, EQ_LOW, EQ_MID, EQ_HIGH, COMP, REVERB, GATE, DEESS, WARMTH, DOUBLE, ECHO, HARMONY, HARMONY_MIX, CLEAN)
 }

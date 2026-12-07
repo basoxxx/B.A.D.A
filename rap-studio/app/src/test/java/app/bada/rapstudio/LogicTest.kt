@@ -6,6 +6,10 @@ import app.bada.rapstudio.audio.Pcm
 import app.bada.rapstudio.audio.PcmCodec
 import app.bada.rapstudio.data.Beat
 import app.bada.rapstudio.data.Source
+import app.bada.rapstudio.data.Take
+import app.bada.rapstudio.audio.Param
+import app.bada.rapstudio.audio.Style
+import app.bada.rapstudio.audio.Tempo
 import app.bada.rapstudio.net.WebDownload
 import app.bada.rapstudio.net.YouTube
 import org.junit.Assert.assertEquals
@@ -114,5 +118,51 @@ class LogicTest {
         assertEquals(500, peakAt)
         assertEquals(0.89f, m.left[500], 0.001f)
         assertEquals(3000 - 300 + 10, m.left.size)
+    }
+
+    @Test fun tempoOfTrapBeat() {
+        // 140 BPM: cassa sul battere, hi-hat in ottavi, un po' di rumore
+        val rate = 22050
+        val secs = 30
+        val n = rate * secs
+        val data = ShortArray(n * 2)
+        val rnd = java.util.Random(1)
+        val beat = rate * 60.0 / 140
+        for (i in 0 until n) {
+            val inBeat = (i % beat) / rate
+            val inHalf = (i % (beat / 2)) / rate
+            var v = 0.0
+            if (inBeat < 0.12) v += sin(2 * PI * 55 * inBeat) * Math.exp(-inBeat * 30) * 12000
+            if (inHalf < 0.03) v += (rnd.nextDouble() - 0.5) * Math.exp(-inHalf * 120) * 6000
+            v += (rnd.nextDouble() - 0.5) * 200
+            data[2 * i] = v.toInt().toShort(); data[2 * i + 1] = v.toInt().toShort()
+        }
+        val bpm = Tempo.detect(Pcm(data, rate))!!
+        assertEquals(140f, bpm, 1.5f)
+        assertEquals(428.6f, Tempo.echoMs(140f), 0.5f)
+        assertEquals(500f, Tempo.echoMs(60f), 0.5f)  // 1000 ms dimezzato
+    }
+
+    @Test fun stylesKeepKeyAndVolumes() {
+        assertEquals(Param.COUNT, Param.DEFAULTS.size)
+        val p = Param.DEFAULTS.copyOf()
+        p[Param.KEY] = 9f; p[Param.MODE] = 1f; p[Param.BEAT_GAIN] = 1.2f; p[Param.INPUT_GAIN] = 6f
+        p[Param.HARMONY] = 1f
+        val rap = Style.byId("rap")!!.applyTo(p)
+        assertEquals(9f, rap[Param.KEY]); assertEquals(1f, rap[Param.MODE])
+        assertEquals(1.2f, rap[Param.BEAT_GAIN]); assertEquals(6f, rap[Param.INPUT_GAIN])
+        assertEquals(0f, rap[Param.AUTOTUNE_ON])
+        assertEquals(0f, rap[Param.HARMONY])  // ogni stile azzera ciò che non usa
+        assertEquals(1f, Style.byId("trap")!!.applyTo(p)[Param.SPEED])
+        assertEquals(Style.ALL.size, Style.ALL.map { it.id }.toSet().size)
+    }
+
+    @Test fun takeKeepsEffectsSnapshot() {
+        val t = Take("a", "Take", "b", 48000, 100, 2000, 48000, chainLatency = 1613,
+            recParams = Param.DEFAULTS.toList(), fx = Style.ALL[0].applyTo(Param.DEFAULTS).toList(), fxName = "Trap Auto-Tune")
+        val back = Take.fromJson(t.toJson())
+        assertEquals(t, back)
+        val old = Take.fromJson(Take("a", "x", null, 48000, 0, 0, 10).toJson())
+        assertNull(old.fx); assertNull(old.recParams); assertEquals(0, old.chainLatency)
     }
 }
