@@ -39,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +75,7 @@ fun StudioScreen(onPickBeat: () -> Unit) {
         if (s.showGuide) Guide()
         BeatCard(onPickBeat)
         RecordPanel()
+        LyricsCard()
         StylePicker()
         QuickControls()
         Section("Avanzate: autotune") { AutotuneControls() }
@@ -196,6 +200,38 @@ private fun RecordPanel() {
                     )
                     TextButton(onClick = { s.startMicCheck() }, enabled = !s.recording) { Text("🎚 Regola mic") }
                 }
+            }
+        }
+    }
+}
+
+/** Blocco testi: si scrive qui, e mentre registri il testo diventa grande per leggerlo rappando. */
+@Composable
+private fun LyricsCard() {
+    val s = Studio
+    LaunchedEffect(s.beat?.id) { s.loadLyrics() }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val show = open || s.recording && s.lyrics.isNotBlank()
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+                Text("📝 Testo", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                val lines = s.lyrics.lines().count { it.isNotBlank() }
+                if (!show) Text(if (lines == 0) "scrivi le tue barre" else "$lines righe", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (show) "  ▲" else "  ▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!show) return@Column
+            if (s.recording) {
+                Text(s.lyrics, fontSize = 22.sp, lineHeight = 30.sp, modifier = Modifier.padding(vertical = 8.dp))
+            } else {
+                OutlinedTextField(
+                    s.lyrics, { s.updateLyrics(it) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    placeholder = { Text("Strofa 1…\nRitornello…") },
+                    minLines = 4, maxLines = 14,
+                )
+                Text("Il testo resta salvato con questa base. Mentre registri si vede in grande.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

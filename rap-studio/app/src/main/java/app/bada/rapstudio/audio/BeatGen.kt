@@ -11,17 +11,28 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Generatore di basi trap: tutto sintetizzato (808 con slide, kick, clap, hi-hat con rullate,
- * melodia, pad), con struttura intro / ritornello / strofa / outro. Le basi create sono dell'utente:
- * nessun problema di licenza.
+ * Generatore di basi: trap, drill, boom bap, reggaeton, lo-fi, afro. Tutto sintetizzato (808 o basso,
+ * batteria, melodia, accordi), con struttura intro / ritornello / strofa / outro. Le basi create sono
+ * dell'utente: nessun problema di licenza.
  */
 object BeatGen {
-    enum class Style(val label: String, val emoji: String, val bpm: Int) {
-        TRAP("Trap", "🔥", 140), DARK("Dark", "🌑", 150), MELODIC("Melodico", "🌙", 130), DRILL("Drill", "🥶", 142)
+    enum class Instrument(val label: String, val emoji: String) {
+        BELL("Campane", "🔔"), PIANO("Piano", "🎹"), RHODES("Rhodes", "🎷"), PLUCK("Pluck", "🎸"), SYNTH("Synth", "⚡"),
+        MARIMBA("Marimba", "🪵"), PAD("Pad", "🌫"), FLUTE("Flauto", "🪈")
     }
 
-    enum class Instrument(val label: String, val emoji: String) {
-        BELL("Campane", "🔔"), PIANO("Piano", "🎹"), PLUCK("Pluck", "🎸"), PAD("Pad", "🌫"), FLUTE("Flauto", "🪈")
+    /** Famiglia ritmica: decide batteria, basso e "suono" del mix. */
+    enum class Groove { TRAP, BOOMBAP, DEMBOW, AFRO }
+
+    enum class Style(val label: String, val emoji: String, val bpm: Int, val groove: Groove, val instrument: Instrument, val desc: String) {
+        TRAP("Trap", "🔥", 140, Groove.TRAP, Instrument.BELL, "808, hi-hat veloci, clap pesante"),
+        DARK("Dark", "🌑", 150, Groove.TRAP, Instrument.FLUTE, "Trap cupa, scala armonica"),
+        MELODIC("Melodico", "🌙", 130, Groove.TRAP, Instrument.PIANO, "Trap morbida per i ritornelli cantati"),
+        DRILL("Drill", "🥶", 142, Groove.TRAP, Instrument.PLUCK, "Hi-hat saltellanti, 808 che scivola"),
+        BOOMBAP("Boom bap", "📼", 90, Groove.BOOMBAP, Instrument.PIANO, "Rap anni '90: swing, rullante secco, vinile"),
+        LOFI("Lo-fi", "☕", 84, Groove.BOOMBAP, Instrument.RHODES, "Accordi jazz, suono caldo e rilassato"),
+        REGGAETON("Reggaeton", "💃", 96, Groove.DEMBOW, Instrument.SYNTH, "Ritmo dembow, si balla"),
+        AFRO("Afro", "🌴", 106, Groove.AFRO, Instrument.MARIMBA, "Afrobeats: clave, shaker e marimba"),
     }
 
     enum class Section { INTRO, HOOK, VERSE, OUTRO }
@@ -36,7 +47,7 @@ object BeatGen {
 
     data class Settings(
         val style: Style = Style.TRAP,
-        val instrument: Instrument = Instrument.BELL,
+        val instrument: Instrument = style.instrument,
         val bpm: Int = style.bpm,
         val key: Int = 9,              // 0..11, Do..Si
         val minor: Boolean = true,
@@ -74,16 +85,18 @@ object BeatGen {
         private var b0 = 1.0; private var b1 = 0.0; private var b2 = 0.0; private var a1 = 0.0; private var a2 = 0.0
         private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
 
+        // frequenza sempre sotto Nyquist, se no il filtro diventa instabile a frequenze di campionamento basse
+        private fun w(rate: Int, f: Double) = 2 * PI * minOf(f, rate * 0.45) / rate
         fun hp(rate: Int, f: Double, q: Double = 0.707) = apply {
-            val w = 2 * PI * f / rate; val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
+            val w = w(rate, f); val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
             set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + a, -2 * c, 1 - a)
         }
         fun lp(rate: Int, f: Double, q: Double = 0.707) = apply {
-            val w = 2 * PI * f / rate; val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
+            val w = w(rate, f); val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
             set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + a, -2 * c, 1 - a)
         }
         fun bp(rate: Int, f: Double, q: Double) = apply {
-            val w = 2 * PI * f / rate; val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
+            val w = w(rate, f); val c = kotlin.math.cos(w); val a = sin(w) / (2 * q)
             set(a, 0.0, -a, 1 + a, -2 * c, 1 - a)
         }
         private fun set(nb0: Double, nb1: Double, nb2: Double, na0: Double, na1: Double, na2: Double) {
@@ -106,6 +119,9 @@ object BeatGen {
         intArrayOf(0, 6, 5, 6), intArrayOf(0, 2, 5, 4), intArrayOf(0, 0, 5, 3),
     )
     private val PROG_MAJOR = listOf(intArrayOf(0, 4, 5, 3), intArrayOf(0, 5, 3, 4), intArrayOf(5, 3, 0, 4), intArrayOf(0, 3, 5, 4))
+    // Giri "jazz" per boom bap e lo-fi (con le settime): ii-V-i, i-iv-VII-III…
+    private val PROG_JAZZ_MINOR = listOf(intArrayOf(0, 3, 6, 2), intArrayOf(1, 4, 0, 0), intArrayOf(0, 5, 1, 4), intArrayOf(3, 6, 2, 5))
+    private val PROG_JAZZ_MAJOR = listOf(intArrayOf(1, 4, 0, 5), intArrayOf(0, 5, 1, 4), intArrayOf(3, 2, 1, 0), intArrayOf(0, 2, 3, 4))
 
     private class Note(val step: Double, val midi: Int, val len: Double, val vel: Float)
     private class Bass(val sample: Int, val midi: Int, val glide: Boolean, val vel: Float)
@@ -129,15 +145,27 @@ object BeatGen {
         val pad = FloatArray(n)
         val duck = FloatArray(n) { 1f }
 
+        val groove = s.style.groove
+        val trap = groove == Groove.TRAP
+        val jazzy = groove == Groove.BOOMBAP
         val scale = when {
             !s.minor -> MAJOR
             s.style == Style.DARK || s.style == Style.DRILL -> HARMONIC_MINOR
             else -> MINOR
         }
-        val prog = (if (s.minor) PROG_MINOR else PROG_MAJOR).let { it[rnd.nextInt(it.size)] }
-        val chordBars = if (s.style == Style.MELODIC) 2 else 1
+        val prog = when {
+            jazzy -> if (s.minor) PROG_JAZZ_MINOR else PROG_JAZZ_MAJOR
+            else -> if (s.minor) PROG_MINOR else PROG_MAJOR
+        }.let { it[rnd.nextInt(it.size)] }
+        val chordBars = if (s.style == Style.MELODIC || s.style == Style.LOFI) 2 else 1
+        /** Swing: i sedicesimi "in levare" arrivano un po' in ritardo (groove alla MPC). */
+        val swing = when (s.style) { Style.BOOMBAP -> 0.22; Style.LOFI -> 0.28; Style.AFRO -> 0.12; else -> 0.0 }
 
-        fun at(step: Double) = (step * stepLen).toInt()
+        fun at(step: Double): Int {
+            val i = floor(step)
+            val sw = if (swing > 0 && step == i && i.toLong() % 2 == 1L) swing else 0.0
+            return ((step + sw) * stepLen).toInt()
+        }
         fun degreeAt(bar: Int) = prog[(bar / chordBars) % prog.size]
         /** Nota MIDI del grado [deg] della scala (anche fuori ottava) sopra la tonica [base]. */
         fun noteOf(deg: Int, base: Int): Int {
@@ -156,18 +184,93 @@ object BeatGen {
         // --- batteria -------------------------------------------------------------------------
 
         fun drums() {
+            when (groove) {
+                Groove.TRAP -> trapDrums()
+                Groove.BOOMBAP -> boomBapDrums()
+                Groove.DEMBOW -> dembowDrums()
+                Groove.AFRO -> afroDrums()
+            }
+            // piatto all'ingresso di ogni ritornello
+            for (b in bars.indices) if (bars[b] == Section.HOOK && (b == 0 || bars[b - 1] != Section.HOOK)) crash(at(b * 16.0), 0.7f)
+        }
+
+        /** Parti comuni a tutti i generi: intro/outro e break prima del ritornello. Ritorna il limite di step della battuta (o -1 = salta). */
+        fun barLimit(b: Int, sec: Section, base: Double): Int {
+            if (sec == Section.OUTRO) return -1
+            if (sec == Section.INTRO) {
+                if (b == bars.indexOfFirst { it == Section.INTRO } + 3 || dropBar[b]) riser(base, 16.0)
+                return -1
+            }
+            if (dropBar[b]) { riser(base + 8, 8.0); return 8 }
+            return 16
+        }
+        /** Ultima battuta di una frase da 4 (e non un break): ci va un fill. */
+        fun fillBar(b: Int) = b % 4 == 3 && !dropBar[b] && b + 1 < bars.size && bars[b + 1] != Section.OUTRO
+
+        fun boomBapDrums() {
+            val lofi = s.style == Style.LOFI
+            val kickVar = listOf(intArrayOf(0, 10), intArrayOf(0, 7, 10), intArrayOf(0, 3, 10), intArrayOf(0, 10, 11), intArrayOf(0, 6, 9))
+            val myKicks = List(4) { kickVar[rnd.nextInt(kickVar.size)] }
+            for ((b, sec) in bars.withIndex()) {
+                val base = b * 16.0
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
+                val v = if (lofi) 0.75f else 1f
+                for (k in myKicks[b % 4]) if (k < limit) kick(at(base + k), if (k == 0) v else v * 0.8f)
+                // rullante sul 2 e sul 4 (tempo pieno), con qualche colpo fantasma
+                for (sn in intArrayOf(4, 12)) if (sn < limit) snare(at(base + sn), v)
+                if (rnd.nextFloat() < 0.35f && 7 < limit) snare(at(base + 7), v * 0.25f)
+                if (fillBar(b) && rnd.nextFloat() < 0.6f) { snare(at(base + 14), v * 0.5f); snare(at(base + 15), v * 0.7f) }
+                // charleston in ottavi, con sedicesimi fantasma (lo swing fa il resto)
+                for (st in 0 until limit) {
+                    if (st % 2 == 0) hat(at(base + st), if (st % 4 == 0) 0.75f else 0.55f, b + st)
+                    else if (rnd.nextFloat() < s.hatRolls * 0.35f) hat(at(base + st), 0.25f, b + st)
+                }
+                if (!lofi && b % 2 == 1 && 14 < limit && rnd.nextFloat() < 0.5f) openHat(at(base + 14), 0.4f)
+            }
+        }
+
+        fun dembowDrums() {
+            for ((b, sec) in bars.withIndex()) {
+                val base = b * 16.0
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
+                val verseLight = sec == Section.VERSE && b % 8 < 2  // inizio strofa più leggero
+                for (k in intArrayOf(0, 4, 8, 12)) if (k < limit) kick(at(base + k), if (k == 0) 1f else 0.85f)
+                // il "dembow": rullante sul 4°, 7°, 12° e 15° sedicesimo
+                if (!verseLight) for (sn in intArrayOf(3, 6, 11, 14)) if (sn < limit) snare(at(base + sn), 0.85f)
+                for (st in 2 until limit step 4) hat(at(base + st), 0.7f, b + st)
+                for (st in 0 until limit step 4) if (rnd.nextFloat() < s.hatRolls * 0.5f) hat(at(base + st + 1), 0.35f, b + st)
+                if (sec == Section.HOOK && b % 2 == 1 && 14 < limit) openHat(at(base + 10), 0.45f)
+                // timbales nel fill
+                if (fillBar(b)) for ((i, st) in intArrayOf(12, 13, 14, 15).withIndex()) tom(at(base + st), 0.6f + 0.1f * i, 220.0 - 30 * i)
+            }
+        }
+
+        fun afroDrums() {
+            val clave = intArrayOf(0, 3, 6, 10, 12)  // clave 3-2
+            for ((b, sec) in bars.withIndex()) {
+                val base = b * 16.0
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
+                val kicks = if (b % 2 == 0) intArrayOf(0, 7, 8) else intArrayOf(0, 8, 14)
+                for (k in kicks) if (k < limit) kick(at(base + k), if (k == 0) 1f else 0.8f)
+                for (c in intArrayOf(4, 12)) if (c < limit) clap(at(base + c), 0.55f)
+                for (c in clave) if (c < limit) rim(at(base + c), 0.6f)
+                // shaker: tutti i sedicesimi, accento in levare
+                for (st in 0 until limit) hat(at(base + st), if (st % 2 == 1) 0.5f else 0.28f, b + st, shaker = true)
+                if (fillBar(b)) for ((i, st) in intArrayOf(12, 13, 14, 15).withIndex()) tom(at(base + st), 0.55f + 0.1f * i, 200.0 - 25 * i)
+            }
+        }
+
+        fun trapDrums() {
             val kickVar = listOf(intArrayOf(0, 10), intArrayOf(0, 7, 10), intArrayOf(0, 11), intArrayOf(0, 3, 10), intArrayOf(0, 10, 14), intArrayOf(0, 6, 11))
             val myKicks = List(4) { kickVar[rnd.nextInt(kickVar.size)] }
             for ((b, sec) in bars.withIndex()) {
                 val base = b * 16.0
                 val drop = dropBar[b]
-                if (sec == Section.OUTRO) continue
-                if (sec == Section.INTRO) {
-                    if (b == bars.indexOfFirst { it == Section.INTRO } + 3 || drop) riser(base, 16.0)
-                    continue
-                }
-                val limit = if (drop) 8 else 16
-                if (drop) riser(base + 8, 8.0)
+                val limit = barLimit(b, sec, base)
+                if (limit < 0) continue
                 // kick (in trap lo fa soprattutto l'808: qui dà il colpo)
                 val kicks = if (s.style == Style.DRILL) intArrayOf(0, if (b % 2 == 0) 10 else 6) else myKicks[b % 4]
                 for (k in kicks) if (k < limit) { kick(at(base + k), if (k == 0) 1f else 0.8f) }
@@ -221,10 +324,17 @@ object BeatGen {
         fun kick(p: Int, vel: Float) {
             val len = (rate * 0.35).toInt()
             var ph = 0.0
+            // trap: cassa lunga (l'808 fa il resto); boom bap: secca e "di legno"; dembow/afro: tonda e corta
+            val (fLow, fSweep, decay, drive) = when (groove) {
+                Groove.TRAP -> listOf(45.0, 120.0, 10.0, 1.6)
+                Groove.BOOMBAP -> listOf(52.0, 150.0, 15.0, 2.2)
+                Groove.DEMBOW -> listOf(50.0, 110.0, 12.0, 1.8)
+                Groove.AFRO -> listOf(55.0, 100.0, 13.0, 1.5)
+            }
             for (i in 0 until len) {
                 val t = i.toDouble() / rate
-                ph += (45 + 120 * exp(-t * 32)) / rate
-                val v = tanh(1.6 * sinT(ph)) * exp(-t * 10) + (rnd.nextFloat() - 0.5) * exp(-t * 500) * 0.4
+                ph += (fLow + fSweep * exp(-t * 32)) / rate
+                val v = tanh(drive * sinT(ph)) * exp(-t * decay) + (rnd.nextFloat() - 0.5) * exp(-t * 500) * (if (groove == Groove.BOOMBAP) 0.7 else 0.4)
                 add(drumL, drumR, p + i, (v * vel * 0.55).toFloat(), 0f)
             }
             duckAt(p, 0.25f)
@@ -248,10 +358,10 @@ object BeatGen {
             }
         }
 
-        fun hat(p: Int, vel: Float, seed: Int, open: Boolean = false) {
-            val hpf = Biquad().hp(rate, 7500.0, 0.9)
-            val len = (rate * if (open) 0.3 else 0.06).toInt()
-            val decay = if (open) 11.0 else 70.0
+        fun hat(p: Int, vel: Float, seed: Int, open: Boolean = false, shaker: Boolean = false) {
+            val hpf = Biquad().hp(rate, if (shaker) 5500.0 else 7500.0, 0.9)
+            val len = (rate * if (open) 0.3 else if (shaker) 0.08 else 0.06).toInt()
+            val decay = if (open) 11.0 else if (shaker) 45.0 else 70.0
             val pan = if (seed % 2 == 0) -0.25f else 0.25f  // un po' a destra e a sinistra
             // rumore + onde quadre "metalliche" come nell'808 originale
             val freqs = doubleArrayOf(205.3, 304.4, 369.6, 522.7, 540.0, 800.0)
@@ -260,13 +370,72 @@ object BeatGen {
                 val t = i.toDouble() / rate
                 var metal = 0.0
                 for (k in 0 until 6) { phs[k] += freqs[k] * 2.0 / rate; metal += if (phs[k] % 1.0 < 0.5) 1.0 else -1.0 }
-                val raw = (rnd.nextFloat() * 2 - 1) * 0.6 + metal / 6 * 0.5
-                val v = hpf.process(raw.toFloat()) * exp(-t * decay) * vel * 0.3
+                val raw = (rnd.nextFloat() * 2 - 1) * 0.6 + (if (shaker) 0.0 else metal / 6 * 0.5)
+                // lo shaker ha un piccolo attacco (i granelli che partono)
+                val att = if (shaker) minOf(1.0, t / 0.008) else 1.0
+                val v = hpf.process(raw.toFloat()) * exp(-t * decay) * att * vel * 0.3
                 add(drumL, drumR, p + i, v.toFloat(), pan)
             }
         }
 
         fun openHat(p: Int, vel: Float) = hat(p, vel, 0, open = true)
+
+        /** Rullante acustico (boom bap) o secco e alto (reggaeton). */
+        fun snare(p: Int, vel: Float) {
+            val dembow = groove == Groove.DEMBOW
+            val bpf = Biquad().bp(rate, if (dembow) 3200.0 else 2200.0, 0.7)
+            val lpf = Biquad().lp(rate, 9000.0)
+            val len = (rate * (if (dembow) 0.16 else 0.28)).toInt()
+            val f1 = if (dembow) 260.0 else 185.0
+            var p1 = 0.0; var p2 = 0.0
+            val noiseDecay = if (dembow) 34.0 else 17.0
+            for (i in 0 until len) {
+                val t = i.toDouble() / rate
+                p1 += f1 * (1 + 0.5 * exp(-t * 60)) / rate; p2 += f1 * 1.72 / rate
+                val noise = rnd.nextFloat() * 2 - 1
+                val body = (sinT(p1) * 0.7 + sinT(p2) * 0.3) * exp(-t * 30)
+                val wires = lpf.process(bpf.process(noise) * 1.6f + noise * 0.25f) * exp(-t * noiseDecay)
+                val v = tanh(1.4 * (body * 0.6 + wires)) * vel * 0.5
+                add(drumL, drumR, p + i, v.toFloat(), 0f)
+            }
+        }
+
+        /** Rimshot / legnetto della clave. */
+        fun rim(p: Int, vel: Float) {
+            val bpf = Biquad().bp(rate, 1700.0, 5.0)
+            val len = (rate * 0.06).toInt()
+            var ph = 0.0
+            for (i in 0 until len) {
+                val t = i.toDouble() / rate
+                ph += 820.0 / rate
+                val v = (bpf.process(rnd.nextFloat() * 2 - 1) * 2.5 + sinT(ph) * 0.5) * exp(-t * 70) * vel * 0.35
+                add(drumL, drumR, p + i, v.toFloat(), 0.35f)
+            }
+        }
+
+        fun tom(p: Int, vel: Float, f: Double) {
+            val len = (rate * 0.3).toInt()
+            var ph = 0.0
+            for (i in 0 until len) {
+                val t = i.toDouble() / rate
+                ph += f * (1 + 0.3 * exp(-t * 25)) / rate
+                val v = sinT(ph) * exp(-t * 11) * vel * 0.4
+                add(drumL, drumR, p + i, v.toFloat(), -0.2f)
+            }
+        }
+
+        /** Piatto: rumore "metallico" lungo, aperto in stereo. */
+        fun crash(p: Int, vel: Float) {
+            val hpl = Biquad().hp(rate, 5000.0); val hpr = Biquad().hp(rate, 5200.0)
+            val len = (rate * 2.2).toInt()
+            for (i in 0 until len) {
+                val t = i.toDouble() / rate
+                val env = exp(-t * 2.2) * minOf(1.0, t / 0.002) * vel * 0.16
+                val l = hpl.process(rnd.nextFloat() * 2 - 1) * env
+                val r = hpr.process(rnd.nextFloat() * 2 - 1) * env
+                if (p + i < n) { drumL[p + i] += l.toFloat(); drumR[p + i] += r.toFloat() }
+            }
+        }
 
         /** Rumore che sale prima del ritornello. */
         fun riser(startStep: Double, steps: Double) {
@@ -300,25 +469,41 @@ object BeatGen {
             val notes = ArrayList<Bass>()
             val patterns = listOf(intArrayOf(0, 10), intArrayOf(0, 7, 10), intArrayOf(0, 11, 14), intArrayOf(0, 3, 10), intArrayOf(0, 6, 10, 14))
             val myPat = List(4) { patterns[rnd.nextInt(patterns.size)] }
+            val boomPats = listOf(intArrayOf(0, 7, 10), intArrayOf(0, 3, 10), intArrayOf(0, 10, 11), intArrayOf(0, 6, 9, 12))
+            val boomBass = List(4) { boomPats[rnd.nextInt(boomPats.size)] }
             for ((b, sec) in bars.withIndex()) {
                 if (sec == Section.INTRO || sec == Section.OUTRO) continue
                 val base = b * 16.0
                 val root = noteOf(degreeAt(b), 24).let { if (it < 28) it + 12 else it }  // tra Mi1 e Re#2
-                val pat = if (s.style == Style.DRILL) intArrayOf(0, 3, 6, 10, 14).filter { it == 0 || rnd.nextFloat() < 0.6f }.toIntArray() else myPat[b % 4]
+                val pat = when {
+                    s.style == Style.DRILL -> intArrayOf(0, 3, 6, 10, 14).filter { it == 0 || rnd.nextFloat() < 0.6f }.toIntArray()
+                    groove == Groove.BOOMBAP -> boomBass[b % 4]
+                    groove == Groove.DEMBOW -> intArrayOf(0, 6, 8, 14)
+                    groove == Groove.AFRO -> if (b % 2 == 0) intArrayOf(0, 3, 6, 10) else intArrayOf(0, 6, 10, 12)
+                    else -> myPat[b % 4]
+                }
                 val limit = if (dropBar[b]) 8 else 16
                 for ((i, st) in pat.withIndex()) {
                     if (st >= limit) continue
                     var m = root
                     // ogni tanto la quinta o l'ottava sopra, tipico dei giri di 808
                     if (i > 0 && rnd.nextFloat() < 0.35f) m = if (rnd.nextBoolean()) root + 7 else root + 12
-                    val glide = s.slides && i == pat.size - 1 && rnd.nextFloat() < (if (s.style == Style.DRILL) 0.8f else 0.45f)
+                    val glideP = when { s.style == Style.DRILL -> 0.8f; groove == Groove.BOOMBAP -> 0f; groove == Groove.TRAP -> 0.45f; else -> 0.25f }
+                    val glide = s.slides && i == pat.size - 1 && rnd.nextFloat() < glideP
                     notes.add(Bass(at(base + st), m, glide, if (i == 0) 1f else 0.85f))
                     duckAt(at(base + st), 0.3f)
                 }
                 if (dropBar[b]) notes.add(Bass(at(base + 8), -1, false, 0f))  // silenzio nel break
             }
             notes.add(Bass(total, -1, false, 0f))
-            val decay = when (s.style) { Style.DARK -> 0.7; Style.MELODIC -> 1.1; else -> 0.9 }
+            val decay = when (s.style) {
+                Style.DARK -> 0.7; Style.MELODIC -> 1.1
+                Style.BOOMBAP -> 0.32; Style.LOFI -> 0.45; Style.REGGAETON -> 0.38; Style.AFRO -> 0.3
+                else -> 0.9
+            }
+            // l'808 della trap è saturo; il basso del boom bap/lo-fi è più tondo
+            val drive = when (groove) { Groove.TRAP -> 2.4; Groove.BOOMBAP -> 1.2; else -> 1.8 }
+            val punch = if (trap) 0.45 else 0.15
             var phase = 0.0
             for (k in 0 until notes.size - 1) {
                 val nt = notes[k]
@@ -334,13 +519,13 @@ object BeatGen {
                     val t = i.toDouble() / rate
                     val fromEnd = len - i
                     var f = if (nt.glide && fromEnd < glideLen) f0 * (f1 / f0).pow(1.0 - fromEnd.toDouble() / glideLen) else f0
-                    if (!prevGlide) f *= 1 + 0.45 * exp(-t * 55)  // "punch" iniziale
+                    if (!prevGlide) f *= 1 + punch * exp(-t * 55)  // "punch" iniziale
                     phase += f / rate
                     val attack = if (prevGlide) 1.0 else minOf(1.0, t / 0.003)
                     val release = if (nt.glide) 1.0 else minOf(1.0, fromEnd / (rate * 0.008))
                     val env = attack * release * exp(-t / decay) * nt.vel
                     // saturazione: armoniche che fanno sentire l'808 anche su casse piccole
-                    val y = tanh(2.4 * sinT(phase)) / tanh(2.4) * env * 0.62
+                    val y = tanh(drive * sinT(phase)) / tanh(drive) * env * 0.62
                     bass[nt.sample + i] += y.toFloat()
                 }
             }
@@ -349,8 +534,13 @@ object BeatGen {
         // --- melodia --------------------------------------------------------------------------
 
         fun melody() {
-            val density = when (s.style) { Style.MELODIC -> 0.5f; Style.TRAP -> 0.38f; Style.DARK -> 0.3f; Style.DRILL -> 0.34f }
-            val base = when (s.instrument) { Instrument.PIANO, Instrument.PAD -> 60; Instrument.FLUTE -> 67; else -> 72 }
+            val density = when (s.style) {
+                Style.MELODIC -> 0.5f; Style.TRAP -> 0.38f; Style.DARK -> 0.3f; Style.DRILL -> 0.34f
+                Style.BOOMBAP -> 0.3f; Style.LOFI -> 0.28f; Style.REGGAETON -> 0.42f; Style.AFRO -> 0.46f
+            }
+            val base = when (s.instrument) {
+                Instrument.PIANO, Instrument.PAD, Instrument.RHODES -> 60; Instrument.FLUTE, Instrument.SYNTH, Instrument.MARIMBA -> 67; else -> 72
+            }
             // motivo di 2 battute: ritmo e "forma" (indici sugli accordi), poi adattato ad ogni accordo
             data class M(val step: Int, val idx: Int, val len: Int)
             val motif = ArrayList<M>()
@@ -363,6 +553,8 @@ object BeatGen {
                     val len = listOf(1, 2, 2, 3, 4).let { it[rnd.nextInt(it.size)] }
                     motif.add(M(step, idx, len))
                     step += if (s.instrument == Instrument.FLUTE || s.instrument == Instrument.PAD) maxOf(len, 2) else 1
+                    // reggaeton e afro: le note cadono volentieri sul ritmo della clave/dembow
+                    if (!trap && !jazzy && step % 2 == 1 && rnd.nextFloat() < 0.5f) step++
                 } else step++
             }
             val notes = ArrayList<Note>()
@@ -434,6 +626,47 @@ object BeatGen {
                     }
                 }
                 Instrument.PAD -> synthPad(mel, p, dur + (rate * 0.15).toInt(), listOf(midi), vel * 0.5f, attack = 0.05, cutoff = 2400.0)
+                Instrument.RHODES -> {
+                    // piano elettrico: FM 1:1 con "campanella" sull'attacco e tremolo leggero
+                    val len = minOf(dur + (rate * 0.5).toInt(), (rate * 2.5).toInt())
+                    var pc = 0.0; var pm = 0.0; var pb = 0.0
+                    for (i in 0 until len) {
+                        if (p + i >= mel.size) break
+                        val t = i.toDouble() / rate
+                        pc += f / rate; pm += f / rate; pb += f * 14.0 / rate
+                        val index = 0.9 * exp(-t * 4) + 0.15
+                        val trem = 1 + 0.12 * sinT(t * 4.5)
+                        val release = if (i > dur) exp(-(i - dur).toDouble() / rate * 7) else 1.0
+                        val y = (sinT(pc + index * sinT(pm) / (2 * PI)) + sinT(pb) * 0.08 * exp(-t * 40)) * exp(-t * 1.3) * trem * release
+                        mel[p + i] += (y * vel * 0.24 * minOf(1.0, t / 0.002)).toFloat()
+                    }
+                }
+                Instrument.SYNTH -> {
+                    // synth "pluck" del reggaeton: due seghe stonate con filtro che si chiude
+                    val len = minOf(dur + (rate * 0.2).toInt(), (rate * 1.2).toInt())
+                    var p1 = 0.0; var p2 = 0.0; var lp = 0.0
+                    for (i in 0 until len) {
+                        if (p + i >= mel.size) break
+                        val t = i.toDouble() / rate
+                        p1 += f * 0.996 / rate; p2 += f * 1.004 / rate
+                        val saw = (2 * (p1 - floor(p1)) - 1) + (2 * (p2 - floor(p2)) - 1)
+                        val cut = 600 + 5000 * exp(-t * 9)
+                        lp += (saw - lp) * (1 - exp(-2 * PI * cut / rate))
+                        val release = if (i > dur) exp(-(i - dur).toDouble() / rate * 20) else 1.0
+                        mel[p + i] += (lp * exp(-t * 2.5) * release * vel * 0.16 * minOf(1.0, t / 0.002)).toFloat()
+                    }
+                }
+                Instrument.MARIMBA -> {
+                    val len = (rate * 0.8).toInt()
+                    var p1 = 0.0; var p2 = 0.0
+                    for (i in 0 until len) {
+                        if (p + i >= mel.size) break
+                        val t = i.toDouble() / rate
+                        p1 += f / rate; p2 += f * 3.93 / rate
+                        val y = sinT(p1) * exp(-t * 5.5) + sinT(p2) * 0.35 * exp(-t * 30)
+                        mel[p + i] += (y * vel * 0.3 * minOf(1.0, t / 0.001)).toFloat()
+                    }
+                }
                 Instrument.FLUTE -> {
                     val len = dur + (rate * 0.08).toInt()
                     var ph = 0.0
@@ -455,10 +688,13 @@ object BeatGen {
         fun pads() {
             // tappeto di accordi nei ritornelli (e nella intro/outro, dove c'è solo melodia)
             for ((b, sec) in bars.withIndex()) {
-                if (sec == Section.VERSE || b % chordBars != 0) continue
+                if (b % chordBars != 0) continue
+                if (sec == Section.VERSE && !jazzy) continue  // lo-fi e boom bap: gli accordi ci sono sempre
                 val deg = degreeAt(b)
-                val chord = listOf(noteOf(deg, 48), noteOf(deg + 2, 48), noteOf(deg + 4, 48))
-                synthPad(pad, at(b * 16.0), at(16.0 * chordBars), chord, if (sec == Section.HOOK) 0.32f else 0.42f, attack = 0.35, cutoff = 1300.0)
+                val chord = mutableListOf(noteOf(deg, 48), noteOf(deg + 2, 48), noteOf(deg + 4, 48))
+                if (jazzy) chord.add(noteOf(deg + 6, 48))  // settima
+                val vel = (if (sec == Section.HOOK) 0.32f else 0.42f) * (if (jazzy && sec == Section.VERSE) 0.7f else 1f)
+                synthPad(pad, at(b * 16.0), at(16.0 * chordBars), chord, vel, attack = 0.35, cutoff = if (jazzy) 900.0 else 1300.0)
             }
         }
 
@@ -506,7 +742,7 @@ object BeatGen {
             }
             // riverbero stereo e delay a 3/16 sulla melodia
             val wetL = FloatArray(n); val wetR = FloatArray(n)
-            val revMix = if (s.style == Style.MELODIC) 0.38f else 0.26f
+            val revMix = when (s.style) { Style.MELODIC, Style.LOFI -> 0.38f; Style.BOOMBAP -> 0.2f; else -> 0.26f }
             reverb(mel, wetL, 0); reverb(mel, wetR, 23)
             val d = at(3.0)
             val outL = FloatArray(n); val outR = FloatArray(n)
@@ -518,6 +754,7 @@ object BeatGen {
                 val r = drumR[i] + bass[i] + m + (wetR[i] * revMix + dr) * duck[i]
                 outL[i] = l; outR[i] = r
             }
+            if (jazzy) dust(outL, outR)
             // dissolvenza finale e "colla" sul master
             val fadeStart = outroStart + at(16.0 * 2)
             var peak = 1e-6f
@@ -533,6 +770,22 @@ object BeatGen {
                 data[2 * i + 1] = (outR[i] * gain * 32767).toInt().toShort()
             }
             return Pcm(data, rate)
+        }
+
+        /** Suono "da campionatore": fruscio e crepitio del vinile, alti smussati (più nel lo-fi). */
+        fun dust(l: FloatArray, r: FloatArray) {
+            val lofi = s.style == Style.LOFI
+            val cut = if (lofi) 4200.0 else 10000.0
+            val fl = Biquad().lp(rate, cut); val fr = Biquad().lp(rate, cut)
+            val hiss = Biquad().bp(rate, 4000.0, 0.5)
+            var crackle = 0f
+            for (i in 0 until n) {
+                if (rnd.nextFloat() < 6f / rate) crackle = (rnd.nextFloat() - 0.5f) * (if (lofi) 0.12f else 0.07f)
+                crackle *= 0.86f
+                val h = hiss.process(rnd.nextFloat() * 2 - 1) * (if (lofi) 0.012f else 0.006f)
+                l[i] = fl.process(l[i]) + crackle + h
+                r[i] = fr.process(r[i]) + crackle + h
+            }
         }
 
         fun reverb(input: FloatArray, out: FloatArray, spread: Int) {

@@ -28,6 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.text.font.FontWeight
 import app.bada.rapstudio.Studio
 import app.bada.rapstudio.audio.BeatGen
 import app.bada.rapstudio.audio.KeyDetect
@@ -51,9 +56,24 @@ fun CreateBeat(onChosen: () -> Unit) {
         Text("Ogni volta esce una base diversa. È tua: puoi pubblicare le canzoni senza licenze.", color = muted, fontSize = 13.sp)
 
         Label("Stile")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(BeatGen.Style.entries) { st ->
-                FilterChip(selected = style == st, onClick = { style = st; bpm = st.bpm.toFloat() }, label = { Text("${st.emoji} ${st.label}") })
+        // griglia di schede a 2 colonne: tutti gli stili visibili insieme
+        BeatGen.Style.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { st ->
+                    val sel = style == st
+                    Card(
+                        onClick = { style = st; bpm = st.bpm.toFloat(); instrument = st.instrument },
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = if (sel) Accent.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainer),
+                        border = if (sel) BorderStroke(2.dp, Accent) else null,
+                    ) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("${st.emoji} ${st.label}", fontWeight = FontWeight.SemiBold)
+                            Text(st.desc, fontSize = 11.sp, color = muted, lineHeight = 14.sp, maxLines = 2, minLines = 2)
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         Label("Strumento della melodia")
@@ -84,16 +104,19 @@ fun CreateBeat(onChosen: () -> Unit) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(90.dp)) { Text("Rullate"); Text("hi-hat", fontSize = 11.sp, color = muted) }
+            Column(Modifier.width(90.dp)) {
+                Text(if (style.groove == BeatGen.Groove.TRAP) "Rullate" else "Hi-hat extra")
+                Text("hi-hat", fontSize = 11.sp, color = muted)
+            }
             Slider(rolls, { rolls = it }, modifier = Modifier.weight(1f))
             Text("${(rolls * 100).roundToInt()}%", Modifier.width(72.dp), fontSize = 13.sp, color = muted)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            if (style.groove != BeatGen.Groove.BOOMBAP) Column(Modifier.weight(1f)) {
                 Text("Slide sull'808")
                 Text("il basso che scivola tra le note", fontSize = 12.sp, color = muted)
             }
-            Switch(slides, { slides = it })
+            if (style.groove != BeatGen.Groove.BOOMBAP) Switch(slides, { slides = it })
         }
         Button(
             onClick = {

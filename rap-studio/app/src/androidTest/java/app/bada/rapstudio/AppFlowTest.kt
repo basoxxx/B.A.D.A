@@ -11,6 +11,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import app.bada.rapstudio.audio.BeatGen
 import app.bada.rapstudio.audio.NativeEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -83,7 +84,8 @@ class AppFlowTest {
         shot("studio")
 
         // --- generatore di basi ---
-        find(By.text("Basi")).click(); find(By.textContains("Crea la tua base")); shot("crea_base")
+        find(By.text("Basi")).click(); find(By.textContains("Crea la tua base"))
+        tap("Boom bap"); Thread.sleep(400); shot("crea_base")
         scrollTap("Corta")
         val t0 = System.currentTimeMillis()
         scrollTap("Genera base")
@@ -98,11 +100,21 @@ class AppFlowTest {
         while (Studio.beatFrames == 0L && System.currentTimeMillis() - t1 < 60_000) Thread.sleep(200)
         assertTrue("base caricata nel motore", Studio.beatFrames > 0L)
         Thread.sleep(800); shot("studio_con_base")
+        assertTrue("stile scelto: ${b.title}", b.title.startsWith(BeatGen.Style.BOOMBAP.label))
+
+        // --- blocco testi ---
+        scrollTap("📝 Testo")
+        find(By.clazz("android.widget.EditText")).text = "Prima barra sulla base boom bap\nSeconda barra, flow pulito"
+        dev.pressBack(); Thread.sleep(500)  // chiude la tastiera
+        assertTrue("testo salvato", Studio.lyrics.startsWith("Prima barra"))
+        shot("testo")
+        dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.UP, 1f)
 
         // --- ascolto e registrazione ---
         val rec = find(By.desc("Registra"))
         rec.click()
         Thread.sleep(5000); shot("registrazione")
+        log("testo visibile durante la registrazione: ${dev.findObject(By.textContains("Prima barra")) != null}")
         log("durante la registrazione: pitch=${Studio.pitchHz}Hz picco=${NativeEngine.inputPeak()} posizione base=${NativeEngine.beatPosition()}")
         find(By.desc("Ferma registrazione")).click()
         val t2 = System.currentTimeMillis()

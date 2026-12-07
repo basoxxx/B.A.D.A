@@ -36,9 +36,10 @@ class BeatGenTest {
 
     @Test fun tempoAndKeyAreRecognisable() {
         // il rilevatore di BPM dell'app deve ritrovare il tempo scelto
-        for ((bpm, seed) in listOf(140 to 1L, 128 to 2L, 150 to 3L)) {
-            val p = BeatGen.generate(BeatGen.Settings(BeatGen.Style.TRAP, bpm = bpm, length = BeatGen.Length.SHORT, seed = seed), rate)
-            assertEquals("bpm $bpm", bpm.toFloat(), Tempo.detect(p)!!, 2f)
+        for ((st, bpm) in listOf(BeatGen.Style.TRAP to 140, BeatGen.Style.TRAP to 128, BeatGen.Style.DARK to 150,
+                BeatGen.Style.BOOMBAP to 92, BeatGen.Style.REGGAETON to 96, BeatGen.Style.AFRO to 106)) {
+            val p = BeatGen.generate(BeatGen.Settings(st, bpm = bpm, length = BeatGen.Length.SHORT, seed = bpm.toLong()), rate)
+            assertEquals("$st bpm $bpm", bpm.toFloat(), Tempo.detect(p)!!, 2f)
         }
         // e la tonalità: una base in Re minore deve suonare in Re minore (o nella relativa Fa maggiore)
         var ok = 0
@@ -59,6 +60,10 @@ class BeatGenTest {
             BeatGen.Settings(BeatGen.Style.MELODIC, BeatGen.Instrument.PIANO, 130, 2, true, BeatGen.Length.SHORT, 0.5f, true, 12),
             BeatGen.Settings(BeatGen.Style.DARK, BeatGen.Instrument.FLUTE, 150, 4, true, BeatGen.Length.SHORT, 0.8f, true, 13),
             BeatGen.Settings(BeatGen.Style.DRILL, BeatGen.Instrument.PLUCK, 142, 7, true, BeatGen.Length.SHORT, 0.5f, true, 14),
+            BeatGen.Settings(BeatGen.Style.BOOMBAP, BeatGen.Instrument.PIANO, 90, 2, true, BeatGen.Length.SHORT, 0.5f, false, 15),
+            BeatGen.Settings(BeatGen.Style.REGGAETON, BeatGen.Instrument.SYNTH, 96, 9, true, BeatGen.Length.SHORT, 0.5f, true, 16),
+            BeatGen.Settings(BeatGen.Style.LOFI, BeatGen.Instrument.RHODES, 84, 5, false, BeatGen.Length.SHORT, 0.4f, false, 17),
+            BeatGen.Settings(BeatGen.Style.AFRO, BeatGen.Instrument.MARIMBA, 106, 7, false, BeatGen.Length.SHORT, 0.5f, true, 18),
         )
         for ((i, s) in demos.withIndex()) {
             val p = BeatGen.generate(s, 44100)

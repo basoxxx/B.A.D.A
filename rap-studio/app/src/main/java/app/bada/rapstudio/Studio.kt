@@ -201,6 +201,13 @@ object Studio {
         if (on) beat?.let { applyBeatAnalysis(it) }
     }
 
+    // --- testo della canzone: uno per base, salvato mentre scrivi ---
+    var lyrics by mutableStateOf("")
+        private set
+    private fun lyricsKey() = "lyrics_" + (beat?.id ?: "acappella")
+    fun loadLyrics() { lyrics = prefs().getString(lyricsKey(), "") ?: "" }
+    fun updateLyrics(text: String) { lyrics = text; prefs().edit().putString(lyricsKey(), text).apply() }
+
     fun hideGuide() { showGuide = false; prefs().edit().putBoolean("guide", false).apply() }
 
     /** Tonalità e BPM della base dentro autotune ed eco, se l'utente lo vuole. */
