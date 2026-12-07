@@ -91,7 +91,7 @@ private fun Guide() {
             Text("2. Scegli una base: tonalità e tempo li capisce l'app.")
             Text("3. Premi \"Regola mic\" e rappa forte per 4 secondi.")
             Text("4. Scegli uno stile voce e premi il pulsante rosso.")
-            Text("5. In Registrazioni puoi cambiare stile anche dopo, poi Esporta e condividi.")
+            Text("5. In Canzoni puoi cambiare stile anche dopo, poi Esporta e condividi.")
             TextButton(onClick = { Studio.hideGuide() }) { Text("Ho capito") }
         }
     }

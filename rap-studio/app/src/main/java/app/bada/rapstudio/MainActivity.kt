@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
                 NavigationBar {
-                    listOf("🎙" to "Studio", "🎵" to "Basi", "💿" to "Registrazioni", "⚙" to "Impostazioni").forEachIndexed { i, (icon, label) ->
+                    listOf("🎙" to "Studio", "🎵" to "Basi", "💿" to "Canzoni", "⚙" to "Impostazioni").forEachIndexed { i, (icon, label) ->
                         NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label, maxLines = 1) })
                     }
                 }

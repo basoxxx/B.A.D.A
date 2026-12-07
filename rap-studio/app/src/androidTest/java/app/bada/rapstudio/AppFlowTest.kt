@@ -76,7 +76,7 @@ class AppFlowTest {
 
         // --- generatore di basi ---
         find(By.text("Basi")).click(); find(By.textContains("Crea la tua base")); shot("crea_base")
-        tap("Corta")
+        scrollTap("Corta")
         val t0 = System.currentTimeMillis()
         scrollTap("Genera base")
         Thread.sleep(300); shot("generazione_in_corso")
@@ -110,7 +110,7 @@ class AppFlowTest {
         Thread.sleep(400); shot("studio_controlli")
 
         // --- registrazioni: cambio stile ed export ---
-        find(By.text("Registrazioni")).click(); find(By.textContains("take 1")).click()
+        find(By.text("Canzoni")).click(); find(By.textContains("take 1")).click()
         Thread.sleep(600); shot("dettaglio_take")
         scrollTap("Trap melodico")
         waitNotBusy(120_000)
