@@ -118,14 +118,15 @@ fun StudioScreen(onPickBeat: () -> Unit) {
             onDismissRequest = { sheet = 0 }, containerColor = Color(0xFF1B1426),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
+            // intestazione fissa: "Fatto" resta sempre visibile anche scorrendo il pannello
+            Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (sheet == 1) "Effetti voce" else "Testo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Button(onClick = { sheet = 0 }) { Text("Fatto") }
+            }
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (sheet == 1) "Effetti voce" else "Testo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Button(onClick = { sheet = 0 }) { Text("Fatto") }
-                }
                 if (sheet == 1) {
                     MicRow()
                     QuickControls()
