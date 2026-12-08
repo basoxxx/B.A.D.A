@@ -83,7 +83,8 @@ class AppFlowTest {
                 fatto = dev.findObject(By.text("Fatto"))
             }
             if (fatto == null) return@repeat
-            fatto.click(); Thread.sleep(800)
+            try { fatto.click() } catch (e: androidx.test.uiautomator.StaleObjectException) { return@repeat }  // ridisegnato: si riprova
+            Thread.sleep(800)
         }
         find(By.desc("Registra"))
     }

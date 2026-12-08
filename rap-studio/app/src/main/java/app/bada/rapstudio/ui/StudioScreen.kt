@@ -299,7 +299,7 @@ private fun ReviewBar() {
         Column(Modifier.weight(1f)) {
             Text(if (t == null) "Preparo il riascolto…" else "Riascolto", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(t?.name ?: "", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (t != null) Text("Tocca uno stile: lo senti subito. Il tasto a strati aggiunge un'altra voce (doppia, adlib).", fontSize = 11.sp, color = Accent)
+            if (t != null) Text("Tocca uno stile: lo senti subito", fontSize = 11.sp, color = Accent, maxLines = 1)
         }
         if (t != null) {
             IconButton(onClick = { s.restartReview() }, modifier = Modifier.semantics { contentDescription = "Da capo" }) {
