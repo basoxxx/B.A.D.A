@@ -63,7 +63,7 @@ object Dj {
             if (list.size < 5 && Offline.online()) {
                 // niente storico ancora: si parte dalle novità rap e si impara da lì
                 val found = try { YouTube.search("rap italiano nuove uscite") } catch (e: Exception) { emptyList() }
-                list = list + found.filter { it.durationSec in 60..600 }.take(15).map {
+                list = list + found.filter { Queue.isMusic(it.title, it.channel, it.durationSec) }.take(15).map {
                     Music.Track(key = it.url, title = it.title, artist = it.channel, durationSec = it.durationSec, thumb = it.thumbnail, yt = it.url)
                         .also { t -> why[t.id] = Why.NEW to null }
                 }
@@ -86,9 +86,10 @@ object Dj {
 
     private fun pick(have: Set<String>, n: Int): List<Music.Track> {
         val seen = HashSet(have)
-        val fresh = Recommend.forYou.filter { it.id !in seen }.shuffled()
+        val ok = { t: Music.Track -> Queue.isMusic(t.title, t.artist, t.durationSec) }
+        val fresh = Recommend.forYou.filter { it.id !in seen && ok(it) }.shuffled()
         val favs = Offline.mostPlayed(30).filter { it.id !in seen }.shuffled()
-        val mixes = Recommend.mixes.flatMap { m -> m.tracks.map { it to m.seed } }.filter { it.first.id !in seen }.shuffled()
+        val mixes = Recommend.mixes.flatMap { m -> m.tracks.map { it to m.seed } }.filter { it.first.id !in seen && ok(it.first) }.shuffled()
         val out = ArrayList<Music.Track>()
         var f = 0; var v = 0; var m = 0
         // ritmo da radio: due scoperte, un preferito, un brano "perché hai ascoltato"

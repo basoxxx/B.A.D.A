@@ -75,7 +75,7 @@ object Recommend {
         thread(name = "music-recommend") {
             val lists = seeds.map { s ->
                 try {
-                    YouTube.related(s.yt!!).map { r ->
+                    YouTube.related(s.yt!!).filter { Queue.isMusic(it.title, it.channel, it.durationSec) }.map { r ->
                         Music.Track(key = r.url, title = r.title, artist = r.channel, durationSec = r.durationSec, thumb = r.thumbnail, yt = r.url)
                     }
                 } catch (e: Exception) { emptyList() }
@@ -112,11 +112,11 @@ object Recommend {
             val o = JSONObject(file.readText())
             updatedAt = o.optLong("at"); seedsKey = o.optString("seeds")
             val f = o.getJSONArray("forYou")
-            forYou = (0 until f.length()).map { Playlists.trackFrom(f.getJSONObject(it)) }
+            forYou = (0 until f.length()).map { Playlists.trackFrom(f.getJSONObject(it)) }.filter { Queue.isMusic(it.title, it.artist, it.durationSec) }
             val m = o.getJSONArray("mixes")
             mixes = (0 until m.length()).map { i ->
                 val x = m.getJSONObject(i); val t = x.getJSONArray("tracks")
-                Mix(Playlists.trackFrom(x.getJSONObject("seed")), (0 until t.length()).map { Playlists.trackFrom(t.getJSONObject(it)) })
+                Mix(Playlists.trackFrom(x.getJSONObject("seed")), (0 until t.length()).map { Playlists.trackFrom(t.getJSONObject(it)) }.filter { Queue.isMusic(it.title, it.artist, it.durationSec) })
             }
         } catch (_: Exception) {}
     }

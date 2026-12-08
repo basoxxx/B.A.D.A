@@ -32,6 +32,36 @@ object Queue {
         else -> i
     }
 
+    /**
+     * È un brano musicale o un video qualsiasi (reaction, intervista, vlog, podcast...)? Serve a DJ, consigliati e
+     * coda automatica, che prendono i "video simili" di YouTube. Puro: si prova sul PC.
+     */
+    fun isMusic(title: String, channel: String, durationSec: Long): Boolean {
+        if (durationSec !in 60..600) return false  // live, shorts, video lunghi
+        val t = " " + title.lowercase() + " "
+        val c = channel.lowercase()
+        if (NOT_MUSIC.any { it in t }) return false
+        if (NOT_MUSIC_CHANNEL.any { it in c }) return false
+        // segni da brano: canale ufficiale dell'artista, "Artista - Titolo", video/audio ufficiale, testo, feat, prod
+        val musicSign = c.endsWith(" - topic") || c.endsWith("vevo") || MUSIC_SIGNS.any { it in t } || Regex("""\S\s[-–—]\s\S""").containsMatchIn(title)
+        return musicSign || durationSec in 100..360
+    }
+
+    private val NOT_MUSIC = listOf(
+        "reaction", "reagisco", "reazione", " react ", "intervista", "interview", "podcast", "vlog", "trailer", "tutorial",
+        "recensione", "review", "unboxing", "gameplay", "diretta", "livestream", "compilation", "full album", "album completo",
+        "top 10", "top 5", "top 20", "classifica", "making of", "behind the scenes", "backstage", "dietro le quinte",
+        "documentario", "documentary", "#shorts", " shorts ", "prank", "scherzo", "challenge", "storia di", "spiegazione",
+        "explained", "analisi", "commento", "puntata", "episodio", " ep. ", "talk", "speech", "conferenza", "notizie", " news ",
+        "tg ", "servizio", "highlights", "how to", "come fare", "lezione", "corso di", "beat tutorial", "type beat",
+        "1 ora", "1 hour", "10 ore", "10 hours", "mix 20", "playlist", "radio 24/7", "24/7",
+    )
+    private val NOT_MUSIC_CHANNEL = listOf("podcast", "news", "tg24", "fanpage", "reaction", "gaming")
+    private val MUSIC_SIGNS = listOf(
+        "official video", "official music video", "official audio", "video ufficiale", "audio ufficiale", "videoclip",
+        "lyrics", "lyric video", "testo", " feat", " ft.", " ft ", "prod.", "prod by", "(audio)", "[audio]", "visualizer", "remix",
+    )
+
     /** "Indietro": oltre i 3 secondi ricomincia il brano (-1), altrimenti il precedente. */
     fun prev(idx: Int, positionMs: Long): Int = if (positionMs > 3000 || idx <= 0) -1 else idx - 1
 

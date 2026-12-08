@@ -43,3 +43,22 @@ class QueueMoveTest {
         org.junit.Assert.assertEquals(2, m.shiftedIndex(2, 3, 4))   // movimento tutto dopo
     }
 }
+
+class MusicFilterTest {
+    private fun ok(t: String, c: String, d: Long) = app.bada.rapstudio.music.Queue.isMusic(t, c, d)
+    @Test fun keepsSongs() {
+        org.junit.Assert.assertTrue(ok("Sfera Ebbasta - Ciny (Official Video)", "Sfera Ebbasta", 182))
+        org.junit.Assert.assertTrue(ok("Ciny", "Sfera Ebbasta - Topic", 180))
+        org.junit.Assert.assertTrue(ok("Neon", "LazzaVEVO", 200))
+        org.junit.Assert.assertTrue(ok("Bando", "Anna", 170))
+    }
+    @Test fun dropsVideos() {
+        org.junit.Assert.assertFalse(ok("REAGISCO al nuovo album di Lazza", "Pinco", 900))
+        org.junit.Assert.assertFalse(ok("Reaction a Ciny di Sfera Ebbasta", "Pinco", 300))
+        org.junit.Assert.assertFalse(ok("Sfera Ebbasta: intervista esclusiva", "Rapologia", 420))
+        org.junit.Assert.assertFalse(ok("Muschio Selvaggio - Ep. 120", "Muschio Selvaggio", 5400))
+        org.junit.Assert.assertFalse(ok("Rap italiano mix 2026", "Mixer", 3600))
+        org.junit.Assert.assertFalse(ok("Un giorno con me a Milano", "Vlogger", 540))
+        org.junit.Assert.assertFalse(ok("Ciny #shorts", "Sfera Ebbasta", 30))
+    }
+}

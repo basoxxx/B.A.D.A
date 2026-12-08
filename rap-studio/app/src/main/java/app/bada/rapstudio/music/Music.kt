@@ -331,7 +331,7 @@ object Music {
                 main.post {
                     if (current?.yt != yt) return@post
                     val have = queue.map { it.id }.toHashSet()
-                    val add = rel.filter { it.url !in have }.take(5).map {
+                    val add = rel.filter { it.url !in have && Queue.isMusic(it.title, it.channel, it.durationSec) }.take(5).map {
                         Track(key = it.url, title = it.title, artist = it.channel, durationSec = it.durationSec, thumb = it.thumbnail, yt = it.url)
                     }
                     if (add.isEmpty()) return@post
