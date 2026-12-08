@@ -52,3 +52,20 @@ class YouTubePlaylistLinkTest {
         assertNull(app.bada.rapstudio.net.YouTube.playlistLink("https://youtu.be/abc"))
     }
 }
+
+class RecommendTest {
+    private fun t(id: String, artist: String = "A$id") = app.bada.rapstudio.music.Music.Track(key = id, title = "T$id", artist = artist, yt = "https://y/$id")
+
+    @Test fun sharedSimilarGoFirstAndKnownAreSkipped() {
+        val a = listOf(t("1"), t("2"), t("3"))
+        val b = listOf(t("3"), t("4"), t("1"))
+        val r = app.bada.rapstudio.music.Recommend.rank(listOf(a, b), exclude = setOf("https://y/1"))
+        assertEquals("3", r.first().key)          // arriva da entrambi i semi
+        assert(r.none { it.key == "1" })          // già ascoltato tanto
+    }
+
+    @Test fun maxThreePerArtist() {
+        val l = (1..6).map { t("$it", "Stesso") }
+        assertEquals(3, app.bada.rapstudio.music.Recommend.rank(listOf(l), emptySet()).size)
+    }
+}

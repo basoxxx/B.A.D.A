@@ -43,6 +43,7 @@ import app.bada.rapstudio.music.Music
 import app.bada.rapstudio.music.Offline
 import app.bada.rapstudio.music.Playlists
 import app.bada.rapstudio.music.Queue
+import app.bada.rapstudio.music.Recommend
 import app.bada.rapstudio.net.YouTube
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +160,7 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
     val recent = Offline.recent(20)
     val most = Offline.mostPlayed(20)
     val saved = Offline.saved()
+    LaunchedEffect(recent.firstOrNull()?.key) { Recommend.refresh() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (recent.isEmpty() && Playlists.all.isEmpty()) item {
             Empty(Icons.Rounded.Headphones, "Cerca un brano per iniziare: senza annunci, anche a schermo spento. " +
@@ -169,7 +171,31 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
         }
         if (recent.isNotEmpty()) {
             item { SectionTitle("Scelte rapide", "Riproduci") { Music.playList(recent, 0, "Scelte rapide") } }
-            item { QuickPicks(recent.take(12), onUseAsBeat) }
+            item { QuickPicks(recent.take(12), onUseAsBeat, "Scelte rapide") }
+        }
+        val forYou = Recommend.forYou
+        if (forYou.isNotEmpty() || Recommend.loading) {
+            item {
+                SectionTitle("Consigliati per te", if (forYou.isNotEmpty()) "Riproduci" else null) {
+                    Music.shuffle = false; Music.playList(forYou, 0, "Consigliati per te")
+                }
+            }
+            if (forYou.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp) } }
+            else item { QuickPicks(forYou.take(16), onUseAsBeat, "Consigliati per te") }
+        }
+        Recommend.mixes.forEach { m ->
+            if (m.tracks.isNotEmpty()) {
+                item(key = "mix:${m.seed.key}") {
+                    Column {
+                        Text("PERCHÉ HAI ASCOLTATO", color = Muted, fontSize = 11.sp, letterSpacing = 1.sp, modifier = Modifier.padding(start = 16.dp, top = 18.dp))
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.seed.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { Music.playList(listOf(m.seed) + m.tracks, 0, "Radio di ${m.seed.title}") }) { Text("Radio", color = Color.White) }
+                        }
+                        TrackCarousel(m.tracks, "Simili a ${m.seed.title}")
+                    }
+                }
+            }
         }
         if (Playlists.all.isNotEmpty()) {
             item { SectionTitle("Le tue playlist", "Tutte") { MusicUi.tab = 2; MusicUi.libTab = 0 } }
@@ -194,13 +220,13 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
 
 /** Griglia a righe di 4 come le "scelte rapide": tocco = riproduci. */
 @Composable
-private fun QuickPicks(list: List<Music.Track>, onUseAsBeat: (Music.Track) -> Unit) {
+private fun QuickPicks(list: List<Music.Track>, onUseAsBeat: (Music.Track) -> Unit, from: String) {
     val cols = list.chunked(4)
     LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
         items(cols) { col ->
             Column(Modifier.width(310.dp)) {
                 col.forEach { t ->
-                    TrackRow(t, onClick = { Music.playList(list, list.indexOf(t), "Scelte rapide") }, onUseAsBeat = onUseAsBeat)
+                    TrackRow(t, onClick = { Music.playList(list, list.indexOf(t), from) }, onUseAsBeat = onUseAsBeat)
                 }
             }
         }

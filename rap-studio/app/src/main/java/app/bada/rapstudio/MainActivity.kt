@@ -58,6 +58,7 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var hasMic by mutableStateOf(false)
+    private var onMusicTab = false
     private var update by mutableStateOf<Updater.Release?>(null)
     private var updateProgress by mutableStateOf<Float?>(null)
 
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (hasMic) Studio.startEngine()
+        if (hasMic && !onMusicTab) Studio.startEngine()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -131,6 +132,14 @@ class MainActivity : ComponentActivity() {
         val snack = remember { SnackbarHostState() }
 
         LaunchedEffect(Unit) { while (true) { Studio.tick(); Music.tick(); delay(50) } }
+        // Scheda Musica: microfono staccato (motore audio spento), niente voce in cassa e niente modalità "chiamata".
+        // Nello Studio la voce in cassa si zittisce mentre suona un brano di MusicaLibera.
+        LaunchedEffect(tab, hasMic) {
+            onMusicTab = tab == 2
+            if (tab == 2) { if (!Studio.recording) Studio.stopEngine() }
+            else if (hasMic) Studio.startEngine()
+        }
+        LaunchedEffect(tab, Music.playing) { Studio.setMonitorAllowed(tab != 2 && !Music.playing) }
         LaunchedEffect(Studio.message) {
             Studio.message?.let { snack.showSnackbar(it); Studio.message = null }
         }

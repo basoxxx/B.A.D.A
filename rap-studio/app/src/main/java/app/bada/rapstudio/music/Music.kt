@@ -112,6 +112,7 @@ object Music {
         if (player != null) return
         app = ctx.applicationContext
         Offline.init(app)
+        Recommend.init(app)
         val http = DefaultHttpDataSource.Factory().setUserAgent(Http.UA).setAllowCrossProtocolRedirects(true)
         val p = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))

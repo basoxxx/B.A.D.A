@@ -126,6 +126,9 @@ object Studio {
 
     fun toast(msg: String) { message = msg }
 
+    private fun micGranted() = androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
     private fun background(label: String?, work: () -> Unit) {
         if (label != null) { busy = label; busyProgress = null }
         thread {
@@ -201,14 +204,23 @@ object Studio {
         engineError = null
         engineRate = r
         for (i in params.indices) NativeEngine.setParam(i, params[i])
+        setMonitorAllowed(monitorAllowed)
         updateOutputName()
         beat?.let { loadBeat(it) }
     }
 
     fun stopEngine() {
         if (recording) stopRecording()
+        if (reviewTake != null) exitReview()
         NativeEngine.stop()
         playing = false
+    }
+
+    /** Voce in cassa permessa solo nello Studio e quando non suona la musica (scheda Musica = microfono staccato). */
+    private var monitorAllowed = true
+    fun setMonitorAllowed(on: Boolean) {
+        monitorAllowed = on
+        NativeEngine.setParam(Param.MONITOR, if (on || recording) params[Param.MONITOR] else 0f)
     }
 
     /** Nome del dispositivo di uscita: per vedere subito se l'adattatore USB-C è riconosciuto. */
@@ -262,7 +274,7 @@ object Studio {
     fun setParam(id: Int, v: Float, manual: Boolean = true) {
         if (params[id] == v) return
         params[id] = v
-        NativeEngine.setParam(id, v)
+        NativeEngine.setParam(id, if (id == Param.MONITOR && !monitorAllowed && !recording) 0f else v)
         prefs().edit().putFloat("p$id", v).apply()
         if (manual && id in Param.FX && styleId != null) { styleId = null; prefs().edit().remove("style").apply() }
     }
@@ -454,6 +466,7 @@ object Studio {
         val layerOf = layerParent
         val punch = if (layerOf != null) null else punchTarget
         if (beat != null && beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames - rate) NativeEngine.seekBeat(0)
+        NativeEngine.setParam(Param.MONITOR, params[Param.MONITOR])
         NativeEngine.startRecording()
         if (beat != null || layerOf != null) NativeEngine.setBeatPlaying(true)
         recording = true
@@ -651,6 +664,7 @@ object Studio {
 
     fun review(t: Take, autoplay: Boolean = true) {
         if (recording) return
+        if (!NativeEngine.isRunning() && micGranted()) startEngine()
         if (engineRate <= 0 || t.rate != engineRate) { previewTake(t); return }  // registrata con un'altra scheda audio
         stopPreview(); Music.pause()
         if (reviewTake != null && reviewTake?.id != t.id) exitReview()
