@@ -31,3 +31,15 @@ class DjVoiceTest {
         org.junit.Assert.assertEquals("it-it-x-itc-network", best)
     }
 }
+
+class QueueMoveTest {
+    private val m = app.bada.rapstudio.music.Queue
+    @Test fun currentFollowsPositionNotTrack() {
+        // coda [A, B, A*] con A* che suona (indice 2): B va in fondo -> A* ora è all'indice 1
+        org.junit.Assert.assertEquals(1, m.shiftedIndex(2, 1, 2))
+        org.junit.Assert.assertEquals(0, m.shiftedIndex(2, 2, 0))   // trascino quello che suona in cima
+        org.junit.Assert.assertEquals(1, m.shiftedIndex(2, 0, 3))   // uno prima va dopo: quello che suona sale di uno
+        org.junit.Assert.assertEquals(3, m.shiftedIndex(2, 4, 1))   // uno dopo va prima
+        org.junit.Assert.assertEquals(2, m.shiftedIndex(2, 3, 4))   // movimento tutto dopo
+    }
+}

@@ -65,7 +65,7 @@ object Dj {
                 val found = try { YouTube.search("rap italiano nuove uscite") } catch (e: Exception) { emptyList() }
                 list = list + found.filter { it.durationSec in 60..600 }.take(15).map {
                     Music.Track(key = it.url, title = it.title, artist = it.channel, durationSec = it.durationSec, thumb = it.thumbnail, yt = it.url)
-                        .also { t -> why[t.key] = Why.NEW to null }
+                        .also { t -> why[t.id] = Why.NEW to null }
                 }
             }
             main.post {
@@ -86,15 +86,15 @@ object Dj {
 
     private fun pick(have: Set<String>, n: Int): List<Music.Track> {
         val seen = HashSet(have)
-        val fresh = Recommend.forYou.filter { it.key !in seen }.shuffled()
-        val favs = Offline.mostPlayed(30).filter { it.key !in seen }.shuffled()
-        val mixes = Recommend.mixes.flatMap { m -> m.tracks.map { it to m.seed } }.filter { it.first.key !in seen }.shuffled()
+        val fresh = Recommend.forYou.filter { it.id !in seen }.shuffled()
+        val favs = Offline.mostPlayed(30).filter { it.id !in seen }.shuffled()
+        val mixes = Recommend.mixes.flatMap { m -> m.tracks.map { it to m.seed } }.filter { it.first.id !in seen }.shuffled()
         val out = ArrayList<Music.Track>()
         var f = 0; var v = 0; var m = 0
         // ritmo da radio: due scoperte, un preferito, un brano "perché hai ascoltato"
         while (out.size < n && (f < fresh.size || v < favs.size || m < mixes.size)) {
             fun add(t: Music.Track, w: Why, seed: String? = null) {
-                if (seen.add(t.key)) { out += t; why[t.key] = w to seed }
+                if (seen.add(t.id)) { out += t; why[t.id] = w to seed }
             }
             repeat(2) { if (f < fresh.size) add(fresh[f++], Why.NEW) }
             if (v < favs.size) add(favs[v++], Why.FAVORITE)
@@ -105,7 +105,7 @@ object Dj {
 
     /** Un brano è partito: ogni tanto il DJ parla. */
     fun onTrack(t: Music.Track, idx: Int) {
-        val (w, seed) = why[t.key] ?: (Why.MOOD to null)
+        val (w, seed) = why[t.id] ?: (Why.MOOD to null)
         val first = spoken == 0
         // parla al primo brano, poi più o meno ogni 3 (e sempre per un "perché hai ascoltato")
         val talk = first || idx - lastSpokenIdx >= 3 || (w == Why.SIMILAR && idx - lastSpokenIdx >= 2)
@@ -179,8 +179,9 @@ object Dj {
             tts?.setPitch(0.9f)
             tts?.setSpeechRate(1.0f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) { main.post { Music.duck(true) } }
+                override fun onStart(id: String?) { main.post { if (active && voiceOn) Music.duck(true) } }
                 override fun onDone(id: String?) { main.post { Music.duck(false) } }
+                override fun onStop(id: String?, interrupted: Boolean) { main.post { Music.duck(false) } }
                 @Deprecated("vecchie versioni") override fun onError(id: String?) { main.post { Music.duck(false) } }
             })
             if (lastLine.isNotBlank() && active) say(lastLine)  // la prima frase era arrivata prima che la voce fosse pronta

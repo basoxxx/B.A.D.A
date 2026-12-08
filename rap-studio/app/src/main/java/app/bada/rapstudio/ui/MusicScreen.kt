@@ -361,7 +361,7 @@ private fun QuickPicks(list: List<Music.Track>, onUseAsBeat: (Music.Track) -> Un
 @Composable
 private fun TrackCarousel(list: List<Music.Track>, from: String) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(list, key = { _, t -> t.key }) { i, t -> Card(t.title, t.artist, t.thumb, offline = Offline.isSaved(t)) { Music.playList(list, i, from) } }
+        itemsIndexed(list, key = { i, t -> "$i:${t.key}" }) { i, t -> Card(t.title, t.artist, t.thumb, offline = Offline.isSaved(t)) { Music.playList(list, i, from) } }
     }
 }
 

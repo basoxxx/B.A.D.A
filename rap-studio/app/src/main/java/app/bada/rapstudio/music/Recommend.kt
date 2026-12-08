@@ -41,14 +41,14 @@ object Recommend {
 
     /** I semi: i più ascoltati e gli ultimi ascoltati (diversi tra loro), al massimo 5. */
     fun seeds(): List<Music.Track> =
-        (Offline.mostPlayed(4) + Offline.recent(6)).filter { it.yt != null }.distinctBy { it.key }.take(5)
+        (Offline.mostPlayed(4) + Offline.recent(6)).filter { it.yt != null }.distinctBy { it.id }.take(5)
 
     /** Pura: classifica i candidati (brano -> da quanti semi arriva e in che posizione). */
     fun rank(lists: List<List<Music.Track>>, exclude: Set<String>, max: Int = 30): List<Music.Track> {
         val score = LinkedHashMap<String, Pair<Music.Track, Double>>()
         lists.forEach { list ->
             list.forEachIndexed { i, t ->
-                if ((t.yt ?: t.key) in exclude) return@forEachIndexed
+                if (t.id in exclude) return@forEachIndexed
                 val s = 1.0 / (1 + i * 0.15)  // i primi simili contano di più
                 val old = score[t.key]
                 score[t.key] = (old?.first ?: t) to ((old?.second ?: 0.0) + s)
@@ -81,10 +81,10 @@ object Recommend {
                 } catch (e: Exception) { emptyList() }
             }
             // ascoltati troppe volte = li conosci già: non sono "consigli"
-            val known = (Offline.stats.filter { it.count >= 3 }.map { it.track } + seeds).map { it.yt ?: it.key }.toSet()
+            val known = (Offline.stats.filter { it.count >= 3 }.map { it.track } + seeds).map { it.id }.toSet()
             val ranked = rank(lists, known)
             val mx = seeds.zip(lists).filter { it.second.isNotEmpty() }.take(3)
-                .map { (s, l) -> Mix(s, l.filter { (it.yt ?: it.key) !in known }.take(12)) }
+                .map { (s, l) -> Mix(s, l.filter { it.id !in known }.take(12)) }
             main.post {
                 loading = false
                 if (ranked.isEmpty()) return@post

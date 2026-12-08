@@ -36,12 +36,12 @@ object Playlists {
     /** "Brani che ti piacciono" (il cuore, come su Spotify): una playlist speciale, sempre in cima. */
     const val LIKED = "liked"
     val liked: List<Music.Track> get() = byId(LIKED)?.tracks ?: emptyList()
-    fun isLiked(t: Music.Track) = liked.any { it.key == t.key }
+    fun isLiked(t: Music.Track) = liked.any { it.id == t.id }
 
     fun toggleLike(t: Music.Track) {
         if (byId(LIKED) == null) { all.add(0, Playlist(LIKED, "Brani che ti piacciono", emptyList())) }
         if (isLiked(t)) {
-            update(LIKED) { p -> p.copy(tracks = p.tracks.filter { it.key != t.key }) }
+            update(LIKED) { p -> p.copy(tracks = p.tracks.filter { it.id != t.id }) }
             Studio.toast("Tolto da Brani che ti piacciono")
         } else {
             update(LIKED) { p -> p.copy(tracks = listOf(t) + p.tracks) }
@@ -59,7 +59,7 @@ object Playlists {
 
     fun add(id: String, t: Music.Track) {
         val p = byId(id) ?: return
-        if (p.tracks.any { it.key == t.key }) { Studio.toast("Già in «${p.name}»"); return }
+        if (p.tracks.any { it.id == t.id }) { Studio.toast("Già in «${p.name}»"); return }
         update(id) { it.copy(tracks = it.tracks + t) }
         Studio.toast("Aggiunto a «${p.name}»")
     }

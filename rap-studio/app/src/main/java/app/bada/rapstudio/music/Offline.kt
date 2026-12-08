@@ -113,7 +113,7 @@ object Offline {
     /** Un brano è partito: si conta, e se lo ascolti spesso si salva offline. */
     fun played(t: Music.Track, looping: Boolean) {
         if (t.yt == null || t.live) return
-        val i = stats.indexOfFirst { it.track.key == t.key }
+        val i = stats.indexOfFirst { it.track.id == t.id }
         val old = stats.getOrNull(i)
         val count = (old?.count ?: 0) + 1
         val save = old?.saved == true || count >= SAVE_AFTER || (looping && count >= 2)
@@ -128,7 +128,7 @@ object Offline {
     /** Salva subito offline (dal menu del brano o della playlist). */
     fun saveNow(tracks: List<Music.Track>) {
         tracks.filter { it.yt != null && !it.live }.forEach { t ->
-            val i = stats.indexOfFirst { it.track.key == t.key }
+            val i = stats.indexOfFirst { it.track.id == t.id }
             val st = stats.getOrNull(i)?.copy(saved = true) ?: Stat(t, 0, 0, true)
             if (i >= 0) stats[i] = st else stats.add(st)
             fetch(t, savedDir)

@@ -55,6 +55,8 @@ object Music {
         val folder: String = "",
         val size: Long = 0,
     ) {
+        /** Identità del brano: lo stesso video YouTube ha sempre lo stesso id, da qualunque parte arrivi. */
+        val id: String get() = yt ?: key
         /** Copertina grande per la schermata "In riproduzione". */
         val bigThumb: String? get() = yt?.let { YouTube.videoId(it) }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" } ?: thumb
     }
@@ -104,7 +106,7 @@ object Music {
     var libraryAll by mutableStateOf(false)  // anche la musica del telefono (serve il permesso)
 
     /** URL degli stream YouTube già risolti (scadono dopo qualche ora, come nel server). */
-    private val streamCache = HashMap<String, Pair<String, Long>>()
+    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
     private const val STREAM_TTL = 4 * 3600_000L
     private var fellBack = false
 
@@ -170,7 +172,8 @@ object Music {
     /** Ogni ~50 ms dall'interfaccia: posizione per la barra di avanzamento. */
     fun tick() {
         val p = player ?: return
-        if (current != null) { positionMs = p.currentPosition.coerceAtLeast(0); if (p.duration > 0) durationMs = p.duration }
+        // prima del primo play (coda ripresa) la posizione è quella salvata, non lo 0 del player vuoto
+        if (current != null && hasMedia) { positionMs = p.currentPosition.coerceAtLeast(0); if (p.duration > 0) durationMs = p.duration }
         // ogni tanto si ricorda il punto del brano: riaprendo l'app si riparte da lì
         if (playing && System.currentTimeMillis() - lastSave > 10_000) { lastSave = System.currentTimeMillis(); saveQueue() }
     }
@@ -180,7 +183,8 @@ object Music {
     /** Riproduce [list] partendo da [start] (come "Riproduci tutto" o un tocco su un risultato). */
     fun playList(list: List<Track>, start: Int = 0, from: String = "") {
         if (list.isEmpty()) return
-        if (from != Dj.SOURCE) Dj.active = false
+        if (from != Dj.SOURCE && Dj.active) Dj.stop()
+        resumeMs = 0; resumeKey = null
         queue.clear(); queue.addAll(list)
         source = from; autoFrom = -1; relatedFor = null
         playIndex(start.coerceIn(0, list.lastIndex))
@@ -206,10 +210,11 @@ object Music {
     /** Sposta un brano della coda (su/giù). Il brano che suona resta quello. */
     fun moveInQueue(from: Int, to: Int) {
         if (from !in queue.indices || to !in queue.indices || from == to) return
-        val cur = current
         val t = queue.removeAt(from)
         queue.add(to, t)
-        if (cur != null) index = queue.indexOf(cur).coerceAtLeast(0)
+        index = Queue.shiftedIndex(index, from, to)
+        // il confine dei "aggiunti in automatico" resta tra gli stessi brani
+        if (autoFrom >= 0) autoFrom = Queue.shiftedIndex(autoFrom, from, to)
         upcoming = -1
         saveQueue(); prefetchNext()
     }
@@ -227,17 +232,22 @@ object Music {
 
     // --- coda ricordata tra un avvio e l'altro (come le app di musica: riapri e riprendi) ---
 
+    /** Punto da cui riprendere [resumeKey] (solo dopo aver riaperto l'app). */
     private var resumeMs = 0L
+    private var resumeKey: String? = null
+    private val hasMedia: Boolean get() = player?.currentMediaItem != null
     private var lastSave = 0L
     private fun queueFile() = File(app.filesDir, "music-queue.json")
 
     fun saveQueue() {
         if (!::app.isInitialized) return
         val arr = org.json.JSONArray()
-        queue.takeLast(200).forEach { arr.put(Playlists.trackJson(it)) }
-        val skip = (queue.size - 200).coerceAtLeast(0)
-        val o = org.json.JSONObject().put("q", arr).put("i", index - skip).put("src", source)
-            .put("pos", player?.currentPosition ?: 0L).put("auto", if (autoFrom >= 0) autoFrom - skip else -1)
+        // al massimo 200 brani, sempre compreso quello che suona
+        val skip = (index - 50).coerceIn(0, (queue.size - 200).coerceAtLeast(0))
+        queue.drop(skip).take(200).forEach { arr.put(Playlists.trackJson(it)) }
+        val pos = if (hasMedia) player?.currentPosition ?: 0L else resumeMs
+        val o = org.json.JSONObject().put("q", arr).put("i", (index - skip).coerceAtLeast(0)).put("src", source)
+            .put("pos", pos).put("auto", if (autoFrom >= 0) (autoFrom - skip).coerceAtLeast(0) else -1)
         try { queueFile().writeText(o.toString()) } catch (_: Exception) {}
     }
 
@@ -252,6 +262,7 @@ object Music {
             source = o.optString("src")
             autoFrom = o.optInt("auto", -1)
             resumeMs = o.optLong("pos")
+            resumeKey = current?.key
             durationMs = (current?.durationSec ?: 0) * 1000
             positionMs = resumeMs
         } catch (_: Exception) {}
@@ -261,7 +272,7 @@ object Music {
         val p = player ?: return
         val t = queue.getOrNull(i) ?: return
         if (!keepFallback) fellBack = false
-        if (i != index) resumeMs = 0
+        if (queue.getOrNull(i)?.key != resumeKey) { resumeMs = 0; resumeKey = null }
         index = i
         loading = true
         positionMs = 0; durationMs = t.durationSec * 1000
@@ -286,7 +297,8 @@ object Music {
                 if (index != i) return@post  // nel frattempo si è passati ad altro
                 val meta = MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.ifBlank { "MusicaLibera" })
                     .apply { t.bigThumb?.let { setArtworkUri(Uri.parse(it)) } }.build()
-                val start = resumeMs.also { resumeMs = 0 }
+                val start = if (t.key == resumeKey) resumeMs else 0L
+                resumeMs = 0; resumeKey = null
                 p.setMediaItem(MediaItem.Builder().setUri(src).setMediaId(t.key).setMediaMetadata(meta).build(), start)
                 p.prepare()
                 p.play()
@@ -308,7 +320,7 @@ object Music {
         val t = current ?: return
         if (Dj.active && index >= queue.size - 3) {
             // il DJ continua da solo: altri consigli, preferiti e simili
-            val more = Dj.more(queue.map { it.key }.toHashSet())
+            val more = Dj.more(queue.map { it.id }.toHashSet())
             if (more.isNotEmpty()) { queue.addAll(more); Offline.prefetch(more.take(1)); return }
         }
         if (autoplay && !shuffle && t.yt != null && index >= queue.size - 2 && relatedFor != t.yt && Offline.online()) {
@@ -318,7 +330,7 @@ object Music {
                 val rel = try { YouTube.related(yt) } catch (e: Exception) { emptyList() }
                 main.post {
                     if (current?.yt != yt) return@post
-                    val have = queue.map { it.key }.toHashSet()
+                    val have = queue.map { it.id }.toHashSet()
                     val add = rel.filter { it.url !in have }.take(5).map {
                         Track(key = it.url, title = it.title, artist = it.channel, durationSec = it.durationSec, thumb = it.thumbnail, yt = it.url)
                     }
@@ -368,7 +380,10 @@ object Music {
         if (k < 0) p.seekTo(0) else playIndex(k)
     }
 
-    fun seekTo(ms: Long) { player?.seekTo(ms); positionMs = ms }
+    fun seekTo(ms: Long) {
+        if (!hasMedia && current != null) { resumeMs = ms; resumeKey = current?.key } else player?.seekTo(ms)
+        positionMs = ms
+    }
 
     fun cycleRepeat() { repeat = (repeat + 1) % 3 }
 

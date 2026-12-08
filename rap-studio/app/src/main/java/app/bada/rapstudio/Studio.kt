@@ -489,8 +489,12 @@ object Studio {
         private set
     val calibrated: Boolean get() = prefs().getBoolean("calibrated", false)
 
+    /** Ogni apertura/chiusura/avvio cambia il numero: un giro vecchio della calibrazione si accorge di essere superato e si ferma. */
+    private val calibGen = java.util.concurrent.atomic.AtomicInteger()
+
     fun openCalibration() {
         if (recording) return
+        calibGen.incrementAndGet()
         if (reviewTake != null) exitReview()
         stopPreview(); Music.pause()
         if (NativeEngine.isRunning()) NativeEngine.setBeatPlaying(false)
@@ -500,6 +504,7 @@ object Studio {
     }
 
     fun closeCalibration() {
+        calibGen.incrementAndGet()
         NativeEngine.calibStop()
         calibStep = 0; calibVoiceNow = false
     }
@@ -515,43 +520,52 @@ object Studio {
         if (!NativeEngine.isRunning()) startEngine()
         if (!NativeEngine.isRunning()) { toast("Microfono non disponibile"); return }
         calibStep = 2
+        val gen = calibGen.incrementAndGet()
+        val alive = { calibGen.get() == gen }
         val notes = ArrayList<String>()
         thread(name = "calibration") {
             try {
                 var rate = engineRate
-                var room = Calibration.room(capture(Calibration.probe(rate)).first, rate)
-                if (calibStep == 0) return@thread
+                var room = Calibration.room(capture(Calibration.probe(rate), alive).first, rate)
+                if (!alive()) return@thread
                 // la "cuffia" è in realtà una cassa (adattatore USB/jack): si prova la cancellazione d'eco
                 val ext = externalOutput()
                 if (ext != null && !speakerMode && room.avg > 0.02f && echoCancel) {
                     onMain { markSpeakerOutput(ext, true); restartEngine() }
                     rate = engineRate
-                    val with = Calibration.room(capture(Calibration.probe(rate)).first, rate)
-                    if (with.avg < room.avg * 0.7f) {
+                    val probe = Calibration.probe(rate)
+                    val mic = capture(probe, alive).first
+                    // interrotta o misura incompleta: si torna come prima, mai una cuffia segnata come cassa per sbaglio
+                    if (!alive() || mic.size < probe.size * 0.9) {
+                        onMain { markSpeakerOutput(ext, false); restartEngine() }
+                        if (!alive()) return@thread
+                    }
+                    val with = Calibration.room(mic, rate)
+                    if (mic.size >= probe.size * 0.9 && with.avg < room.avg * 0.7f) {
                         room = with
                         notes += "Ho riconosciuto una cassa collegata: attivata la cancellazione dell'eco."
                     } else onMain { markSpeakerOutput(ext, false); restartEngine() }
                 }
-                if (calibStep == 0) return@thread
-                main.post { calibStep = 3 }
-                for (c in 3 downTo 1) { main.post { calibCountdown = c }; Thread.sleep(800) }
-                if (calibStep == 0) return@thread
-                main.post { calibVoiceNow = true; calibCountdown = Calibration.VOICE_S.toInt() }
+                if (!alive()) return@thread
+                main.post { if (alive()) calibStep = 3 }
+                for (c in 3 downTo 1) { main.post { if (alive()) calibCountdown = c }; Thread.sleep(800); if (!alive()) return@thread }
+                main.post { if (alive()) { calibVoiceNow = true; calibCountdown = Calibration.VOICE_S.toInt() } }
                 val left = Thread {
-                    for (c in Calibration.VOICE_S.toInt() downTo 1) { main.post { calibCountdown = c }; Thread.sleep(1000) }
+                    for (c in Calibration.VOICE_S.toInt() downTo 1) { main.post { if (alive()) calibCountdown = c }; Thread.sleep(1000) }
                 }.apply { start() }
-                val (dry, wet) = capture(FloatArray((Calibration.VOICE_S * rate).toInt()))
+                val (dry, wet) = capture(FloatArray((Calibration.VOICE_S * rate).toInt()), alive)
                 left.join()
+                if (!alive()) return@thread
                 val voice = Calibration.voice(dry, wet)
                 val r = Calibration.recommend(room, voice, if (speakerMode) 0.7f else 1f)
                 main.post {
+                    if (!alive()) return@post
                     calibVoiceNow = false
-                    if (calibStep == 0) return@post
                     calibResult = r.copy(notes = notes + r.notes)
                     calibStep = 4
                 }
             } catch (e: Exception) {
-                main.post { calibStep = 0; calibVoiceNow = false; toast("Calibrazione non riuscita: ${e.message ?: "errore"}") }
+                main.post { if (alive()) { calibStep = 0; calibVoiceNow = false; toast("Calibrazione non riuscita: ${e.message ?: "errore"}") } }
             }
         }
     }
@@ -578,16 +592,17 @@ object Studio {
     }
 
     /** Suona [signal] e restituisce il microfono (pulito, dopo gli effetti). */
-    private fun capture(signal: FloatArray): Pair<FloatArray, FloatArray> {
+    private fun capture(signal: FloatArray, alive: () -> Boolean): Pair<FloatArray, FloatArray> {
         val dryOut = ArrayList<FloatArray>(); val wetOut = ArrayList<FloatArray>()
         val buf = FloatArray(8192); val wbuf = FloatArray(8192)
         // il microfono appena aperto ha bisogno di un attimo
         Thread.sleep(300)
+        if (!alive()) return FloatArray(0) to FloatArray(0)
         NativeEngine.calibStart(signal)
         val deadline = System.currentTimeMillis() + signal.size * 1000L / engineRate.coerceAtLeast(8000) + 4000
         var done = false
         while (!done) {
-            done = !NativeEngine.calibRunning() || System.currentTimeMillis() > deadline || calibStep == 0
+            done = !NativeEngine.calibRunning() || System.currentTimeMillis() > deadline || !alive()
             while (true) {
                 val n = NativeEngine.readRecordedDry(buf)
                 val m = NativeEngine.readRecorded(wbuf)

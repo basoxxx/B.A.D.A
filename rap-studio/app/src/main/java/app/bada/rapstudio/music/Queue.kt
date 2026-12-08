@@ -23,6 +23,15 @@ object Queue {
         return idx + 1
     }
 
+    /** Dove finisce la posizione [i] dopo aver spostato un elemento da [from] a [to] (conta le posizioni, non i brani: vale anche con doppioni). */
+    fun shiftedIndex(i: Int, from: Int, to: Int): Int = when {
+        i < 0 -> i
+        i == from -> to
+        from < i && to >= i -> i - 1
+        from > i && to <= i -> i + 1
+        else -> i
+    }
+
     /** "Indietro": oltre i 3 secondi ricomincia il brano (-1), altrimenti il precedente. */
     fun prev(idx: Int, positionMs: Long): Int = if (positionMs > 3000 || idx <= 0) -1 else idx - 1
 

@@ -68,7 +68,7 @@ private:
     void analyze() {
         for (int i = 0; i < N; ++i) fft_[i] = {buf_[i] * win_[i], 0.f};
         transform();
-        const int kmin = std::max(2, int(120.f * N / rate_)), kmax = std::min(N / 2 - 3, int(10000.f * N / rate_));
+        const int kmin = std::max(5, int(120.f * N / rate_)), kmax = std::min(N / 2 - 5, int(10000.f * N / rate_));  // margine per i vicini a ±4
         float total = 1e-12f, best = 0; int m = -1;
         for (int k = kmin; k <= kmax; ++k) {
             const float p = std::norm(fft_[k]);

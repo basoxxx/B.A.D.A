@@ -91,8 +91,12 @@ class AppFlowTest {
 
     /** Tocca un elemento; se lo schermo lo ridisegna proprio in quel momento lo ritrova e riprova. */
     private fun tap(sel: BySelector, ms: Long = 10_000) {
-        repeat(10) {
-            try { find(sel, ms).click(); return } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(400) }
+        // lo schermo che si ridisegna (visualizzatore, riascolto) rende "vecchio" l'elemento: si prende il centro e si tocca lì
+        repeat(15) {
+            try {
+                val c = find(sel, ms).visibleCenter
+                dev.click(c.x, c.y); return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(300) }
         }
         find(sel, ms).click()
     }
