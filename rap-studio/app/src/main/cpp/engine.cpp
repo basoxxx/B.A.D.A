@@ -128,6 +128,7 @@ public:
         auto* out = static_cast<float*>(audioData);
         if (tuner_) tuner_->tune();
         fillMic(numFrames);
+        if (calibOn_.load()) { calibrate(out, numFrames); return oboe::DataCallbackResult::Continue; }
 
         if (recordPending_.exchange(false)) {
             recStartBeatPos_.store(beatPos_.load());
@@ -290,6 +291,21 @@ public:
     }
     void setReviewGain(float g) { reviewGain_ = g; }
     bool takeFeedback() { return feedback_.exchange(false); }
+
+    // Calibrazione cassa/microfono: suona [signal] e registra il microfono (pulito e dopo gli effetti)
+    // negli stessi anelli della registrazione. Niente base né voce in cassa nel frattempo.
+    void calibStart(const float* p, size_t n) {
+        {
+            std::lock_guard<std::mutex> g(calibLock_);
+            calib_.assign(p, p + n);
+        }
+        calibPos_ = 0;
+        recording_.store(false); recordPending_.store(false);
+        ring_.reset(); dryRing_.reset();
+        calibOn_.store(true);
+    }
+    void calibStop() { calibOn_.store(false); }
+    bool calibRunning() const { return calibOn_.load(); }
     void setBeatPlaying(bool on) { if (on) beatEnded_.store(false); beatPlaying_.store(on); }
     void seekBeat(int64_t frame) { beatPos_.store(std::max<int64_t>(0, frame)); }
     int64_t beatPos() const { return beatPos_.load(); }
@@ -337,6 +353,24 @@ private:
         if (input_) { input_->stop(); input_->close(); input_.reset(); }
     }
 
+    void calibrate(float* out, int numFrames) {
+        std::unique_lock<std::mutex> g(calibLock_, std::try_to_lock);
+        float peak = 0;
+        for (int i = 0; i < numFrames; ++i) {
+            const float mic = i < int(inBuf_.size()) ? inBuf_[i] : 0.f;
+            peak = std::max(peak, std::fabs(mic));
+            const float wet = chain_.process(mic);
+            float y = 0.f;
+            if (g.owns_lock() && calibPos_ < calib_.size()) y = calib_[calibPos_];
+            ++calibPos_;
+            dryRing_.push(mic); ring_.push(wet);
+            for (int c = 0; c < outChannels_; ++c) out[i * outChannels_ + c] = y;
+        }
+        // un attimo di coda dopo il segnale: l'ultimo pezzo arriva al microfono in ritardo
+        if (calibPos_ >= calib_.size() + size_t(rate_ / 3)) calibOn_.store(false);
+        peak_.store(std::max(peak, peak_.load() * 0.9f));
+    }
+
     std::mutex streamLock_;
     std::shared_ptr<oboe::AudioStream> output_, input_;
     std::vector<float> inBuf_;
@@ -363,6 +397,10 @@ private:
     std::atomic<int> review_{0};
     float reviewGain_ = 1.f;
     howl::Guard howl_;
+    std::mutex calibLock_;
+    std::vector<float> calib_;
+    size_t calibPos_ = 0;
+    std::atomic<bool> calibOn_{false};
     float fbGain_ = 1.f;
     int hot_ = 0;
     std::atomic<bool> feedback_{false};
@@ -413,6 +451,14 @@ FN(void, loadBed)(JNIEnv* env, jobject, jfloatArray data, jlong start) {
 FN(void, clearBed)(JNIEnv*, jobject) { engine().clearBed(); }
 FN(void, setReviewGain)(JNIEnv*, jobject, jfloat g) { engine().setReviewGain(g); }
 FN(jboolean, takeFeedback)(JNIEnv*, jobject) { return engine().takeFeedback(); }
+FN(void, calibStart)(JNIEnv* env, jobject, jfloatArray data) {
+    jsize n = env->GetArrayLength(data);
+    jfloat* p = env->GetFloatArrayElements(data, nullptr);
+    engine().calibStart(p, size_t(n));
+    env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
+}
+FN(void, calibStop)(JNIEnv*, jobject) { engine().calibStop(); }
+FN(jboolean, calibRunning)(JNIEnv*, jobject) { return engine().calibRunning(); }
 FN(void, setBeatPlaying)(JNIEnv*, jobject, jboolean on) { engine().setBeatPlaying(on); }
 FN(void, seekBeat)(JNIEnv*, jobject, jlong frame) { engine().seekBeat(frame); }
 FN(jlong, beatPosition)(JNIEnv*, jobject) { return engine().beatPos(); }

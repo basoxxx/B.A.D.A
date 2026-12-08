@@ -467,6 +467,9 @@ private fun MicRow() {
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
         OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("Regola mic") }
     }
+    OutlinedButton(onClick = { s.openCalibration() }, enabled = !s.recording, modifier = Modifier.fillMaxWidth()) {
+        Text(if (s.calibrated) "Ricalibra cassa e microfono" else "Calibra cassa e microfono (consigliato)")
+    }
     if (s.speakerMode) Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Cancellazione eco", fontSize = 14.sp)
@@ -476,7 +479,7 @@ private fun MicRow() {
         Switch(checked = s.echoCancel, onCheckedChange = { s.setEchoCancelOn(it) })
     }
     if (s.speakerMode) Text(
-        "Microfono del telefono: Android toglie l'eco e se la voce in cassa inizia a fischiare si abbassa da sola. " +
+        "Cancellazione eco attiva: Android toglie la base dal microfono e se la voce in cassa fischia il fischio viene tolto da solo. " +
             "Con le cuffie il ritorno è più pulito.",
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
     )

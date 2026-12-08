@@ -91,8 +91,8 @@ class AppFlowTest {
 
     /** Tocca un elemento; se lo schermo lo ridisegna proprio in quel momento lo ritrova e riprova. */
     private fun tap(sel: BySelector, ms: Long = 10_000) {
-        repeat(5) {
-            try { find(sel, ms).click(); return } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(300) }
+        repeat(10) {
+            try { find(sel, ms).click(); return } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(400) }
         }
         find(sel, ms).click()
     }
@@ -134,8 +134,24 @@ class AppFlowTest {
         closeSheet()
 
         // --- ascolto e registrazione ---
-        val rec = find(By.desc("Registra"))
-        rec.click()
+        tap(By.desc("Registra"))
+        // prima registrazione: l'app propone la calibrazione di cassa e microfono
+        if (dev.wait(Until.findObject(By.text("Prima registrazione")), 4000) != null) {
+            shot("calibrazione_proposta")
+            tap(By.text("Calibra"))
+            val tc = System.currentTimeMillis()
+            var seen3 = false
+            while (Studio.calibStep in 1..3 && System.currentTimeMillis() - tc < 60_000) {
+                if (Studio.calibStep == 3 && Studio.calibVoiceNow && !seen3) { seen3 = true; Thread.sleep(500); shot("calibrazione_voce") }
+                Thread.sleep(200)
+            }
+            Thread.sleep(600); shot("calibrazione_risultato")
+            val r = Studio.calibResult
+            log("calibrazione: passo=${Studio.calibStep} base=${r?.beatGain} voce=${r?.voiceGain} ritorno=${r?.monitorOn} note=${r?.notes}")
+            assertEquals("calibrazione arrivata al risultato", 4, Studio.calibStep)
+            tap(By.text("Lascia com'era")); Thread.sleep(800)
+            tap(By.desc("Registra"))
+        } else log("calibrazione non proposta")
         Thread.sleep(5000); shot("registrazione")
         log("testo visibile durante la registrazione: ${dev.findObject(By.textContains("Prima barra")) != null}")
         log("durante la registrazione: pitch=${Studio.pitchHz}Hz picco=${NativeEngine.inputPeak()} posizione base=${NativeEngine.beatPosition()}")

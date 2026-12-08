@@ -44,6 +44,8 @@ fun SettingsScreen(onCheckUpdates: () -> Unit) {
         )
         Text("Uscita attuale: ${s.outputName.ifBlank { "—" }}   ·   ${s.engineRate} Hz", color = muted, fontSize = 13.sp)
         Text("Evita il Bluetooth per registrare: il ritardo è troppo alto per cantare a tempo.", color = muted, fontSize = 13.sp)
+        OutlinedButton(onClick = { s.openCalibration() }, enabled = !s.recording) { Text("Calibra cassa e microfono") }
+        Text("Suona un suono di prova e ti fa rappare 5 secondi, poi imposta la base più alta possibile e la voce in cassa più alta possibile senza fischi.", color = muted, fontSize = 13.sp)
 
         HorizontalDivider()
         Text("Sincronizzazione voce", style = MaterialTheme.typography.titleMedium)

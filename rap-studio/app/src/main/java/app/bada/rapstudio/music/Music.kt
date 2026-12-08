@@ -113,6 +113,8 @@ object Music {
         app = ctx.applicationContext
         Offline.init(app)
         Recommend.init(app)
+        Dj.init(app)
+        restoreQueue()
         val http = DefaultHttpDataSource.Factory().setUserAgent(Http.UA).setAllowCrossProtocolRedirects(true)
         val p = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
@@ -176,6 +178,7 @@ object Music {
     /** Riproduce [list] partendo da [start] (come "Riproduci tutto" o un tocco su un risultato). */
     fun playList(list: List<Track>, start: Int = 0, from: String = "") {
         if (list.isEmpty()) return
+        if (from != Dj.SOURCE) Dj.active = false
         queue.clear(); queue.addAll(list)
         source = from; autoFrom = -1; relatedFor = null
         playIndex(start.coerceIn(0, list.lastIndex))
@@ -185,12 +188,77 @@ object Music {
         if (current == null) { playList(listOf(t)); return }
         queue.add(t)
         Studio.toast("Aggiunto alla coda: ${t.title}")
+        saveQueue()
+    }
+
+    /** "Riproduci dopo": subito dopo il brano che sta suonando. */
+    fun playNext(t: Track) {
+        if (current == null) { playList(listOf(t)); return }
+        queue.add(index + 1, t)
+        if (autoFrom > index) autoFrom++
+        upcoming = -1
+        Studio.toast("Dopo questo: ${t.title}")
+        saveQueue(); prefetchNext()
+    }
+
+    /** Sposta un brano della coda (su/giù). Il brano che suona resta quello. */
+    fun moveInQueue(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        val cur = current
+        val t = queue.removeAt(from)
+        queue.add(to, t)
+        if (cur != null) index = queue.indexOf(cur).coerceAtLeast(0)
+        upcoming = -1
+        saveQueue(); prefetchNext()
+    }
+
+    /** Toglie tutti i brani dopo quello che suona. */
+    fun clearUpcoming() {
+        if (index < 0) { queue.clear(); saveQueue(); return }
+        while (queue.size > index + 1) queue.removeAt(queue.lastIndex)
+        if (autoFrom > index) autoFrom = -1
+        upcoming = -1; relatedFor = null
+        saveQueue()
+    }
+
+    private fun prefetchNext() { Offline.prefetch(listOfNotNull(queue.getOrNull(index + 1))) }
+
+    // --- coda ricordata tra un avvio e l'altro (come le app di musica: riapri e riprendi) ---
+
+    private var resumeMs = 0L
+    private fun queueFile() = File(app.filesDir, "music-queue.json")
+
+    fun saveQueue() {
+        if (!::app.isInitialized) return
+        val arr = org.json.JSONArray()
+        queue.takeLast(200).forEach { arr.put(Playlists.trackJson(it)) }
+        val skip = (queue.size - 200).coerceAtLeast(0)
+        val o = org.json.JSONObject().put("q", arr).put("i", index - skip).put("src", source)
+            .put("pos", player?.currentPosition ?: 0L).put("auto", if (autoFrom >= 0) autoFrom - skip else -1)
+        try { queueFile().writeText(o.toString()) } catch (_: Exception) {}
+    }
+
+    private fun restoreQueue() {
+        try {
+            val o = org.json.JSONObject(queueFile().readText())
+            val arr = o.getJSONArray("q")
+            val list = (0 until arr.length()).map { Playlists.trackFrom(arr.getJSONObject(it)) }
+            if (list.isEmpty()) return
+            queue.clear(); queue.addAll(list)
+            index = o.optInt("i", 0).coerceIn(0, list.lastIndex)
+            source = o.optString("src")
+            autoFrom = o.optInt("auto", -1)
+            resumeMs = o.optLong("pos")
+            durationMs = (current?.durationSec ?: 0) * 1000
+            positionMs = resumeMs
+        } catch (_: Exception) {}
     }
 
     fun playIndex(i: Int, keepFallback: Boolean = false) {
         val p = player ?: return
         val t = queue.getOrNull(i) ?: return
         if (!keepFallback) fellBack = false
+        if (i != index) resumeMs = 0
         index = i
         loading = true
         positionMs = 0; durationMs = t.durationSec * 1000
@@ -215,11 +283,14 @@ object Music {
                 if (index != i) return@post  // nel frattempo si è passati ad altro
                 val meta = MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.ifBlank { "MusicaLibera" })
                     .apply { t.bigThumb?.let { setArtworkUri(Uri.parse(it)) } }.build()
-                p.setMediaItem(MediaItem.Builder().setUri(src).setMediaId(t.key).setMediaMetadata(meta).build())
+                val start = resumeMs.also { resumeMs = 0 }
+                p.setMediaItem(MediaItem.Builder().setUri(src).setMediaId(t.key).setMediaMetadata(meta).build(), start)
                 p.prepare()
                 p.play()
                 Offline.played(t, looping = repeat != Queue.REPEAT_OFF)
                 prepareAhead()
+                saveQueue()
+                if (Dj.active) Dj.onTrack(t, i)
             }
         }
     }
@@ -232,6 +303,11 @@ object Music {
         } else listOf(index + 1, index + 2)
         Offline.prefetch(n.mapNotNull { queue.getOrNull(it) })
         val t = current ?: return
+        if (Dj.active && index >= queue.size - 3) {
+            // il DJ continua da solo: altri consigli, preferiti e simili
+            val more = Dj.more(queue.map { it.key }.toHashSet())
+            if (more.isNotEmpty()) { queue.addAll(more); Offline.prefetch(more.take(1)); return }
+        }
         if (autoplay && !shuffle && t.yt != null && index >= queue.size - 2 && relatedFor != t.yt && Offline.online()) {
             relatedFor = t.yt
             val yt = t.yt
@@ -272,7 +348,10 @@ object Music {
         }
     }
 
-    fun pause() { player?.pause() }
+    fun pause() { player?.pause(); saveQueue() }
+
+    /** Abbassa la musica mentre parla il DJ. */
+    fun duck(on: Boolean) { player?.volume = if (on) 0.25f else 1f }
 
     fun next(auto: Boolean) {
         val n = if (shuffle && upcoming in queue.indices && upcoming != index) upcoming else Queue.next(index, queue.size, shuffle, repeat, auto)
@@ -296,6 +375,7 @@ object Music {
         if (i < index) index--
         if (autoFrom > i) autoFrom--
         upcoming = -1
+        saveQueue()
     }
 
     // --- download (come /api/download: in background, con avanzamento) -----------------------

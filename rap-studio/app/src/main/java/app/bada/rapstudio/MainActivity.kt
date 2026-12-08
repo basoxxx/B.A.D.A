@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
         }
         if (Music.expanded) NowPlaying(onUseAsBeat = useAsBeat)
         app.bada.rapstudio.ui.AddToPlaylistDialog()
+        app.bada.rapstudio.ui.CalibrationDialog()
         }
 
         Studio.ytFallback?.let { f ->

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import app.bada.rapstudio.Studio
+import app.bada.rapstudio.music.Dj
 import app.bada.rapstudio.music.Music
 import app.bada.rapstudio.music.Offline
 import app.bada.rapstudio.music.Playlists
@@ -162,6 +163,7 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
     val saved = Offline.saved()
     LaunchedEffect(recent.firstOrNull()?.key) { Recommend.refresh() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { DjCard() }
         if (recent.isEmpty() && Playlists.all.isEmpty()) item {
             Empty(Icons.Rounded.Headphones, "Cerca un brano per iniziare: senza annunci, anche a schermo spento. " +
                 "Quello che ascolti spesso resta nel telefono e suona anche offline.")
@@ -214,6 +216,35 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
         if (saved.isNotEmpty()) {
             item { SectionTitle("Disponibili offline", "Riproduci") { Music.playList(saved.shuffled(), 0, "Offline") } }
             item { TrackCarousel(saved, "Offline") }
+        }
+    }
+}
+
+/** DJ Baso: la radio che sceglie per te (come il DJ delle app di musica). */
+@Composable
+private fun DjCard() {
+    val on = Dj.active && Music.source == Dj.SOURCE
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF5B21B6), Color(0xFF1E3A8A), Color(0xFF0F766E))))
+            .clickable { if (on) Music.toggle() else Dj.start() }.padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("DJ BASO", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 2.sp)
+            Text(
+                when {
+                    Dj.starting -> "Sto scegliendo i brani…"
+                    on -> "In onda: " + (Music.current?.title ?: "")
+                    else -> "Sceglie le canzoni per te in base a quello che ascolti, e ti dice perché."
+                },
+                fontSize = 13.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = "DJ Baso" }, contentAlignment = Alignment.Center) {
+            if (Dj.starting) CircularProgressIndicator(Modifier.size(24.dp), color = Color.Black, strokeWidth = 2.dp)
+            else Ico(if (on && Music.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, 30.dp, tint = Color.Black)
         }
     }
 }
@@ -357,6 +388,7 @@ private fun TrackRow(t: Music.Track, onClick: () -> Unit, onUseAsBeat: (Music.Tr
             IconBtn(Icons.Rounded.MoreVert, "Altro", 22.dp, Muted) { menu = true }
             DropdownMenu(menu, { menu = false }, containerColor = Surface2) {
                 MenuItem(Icons.Rounded.PlayArrow, "Riproduci ora") { menu = false; onClick() }
+                MenuItem(Icons.Rounded.SkipNext, "Riproduci dopo") { menu = false; Music.playNext(t) }
                 MenuItem(Icons.Rounded.QueueMusic, "Aggiungi alla coda") { menu = false; Music.enqueue(t) }
                 MenuItem(Icons.Rounded.PlaylistAdd, "Aggiungi a playlist") { menu = false; MusicUi.addTo = t }
                 MenuItem(Icons.Rounded.Mic, "Usa come base nello Studio") { menu = false; onUseAsBeat(t) }
@@ -756,12 +788,34 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("Usa come base nello Studio", fontWeight = FontWeight.SemiBold)
                 }
+                if (Dj.active && Music.source == Dj.SOURCE) {
+                    Spacer(Modifier.height(16.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF5B21B6), Color(0xFF1E3A8A)))).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("DJ BASO IN ONDA", fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                            Text("Voce", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+                            Spacer(Modifier.width(6.dp))
+                            Switch(Dj.voiceOn, { Dj.setVoice(it) })
+                        }
+                        if (Dj.lastLine.isNotBlank()) Text("\u201C${Dj.lastLine}\u201D", fontSize = 13.sp, color = Color.White.copy(alpha = 0.85f))
+                    }
+                }
                 Spacer(Modifier.height(22.dp))
+                var saveAs by remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Prossimi", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text("Riproduzione automatica", fontSize = 12.sp, color = Muted)
                     Spacer(Modifier.width(6.dp))
                     Switch(Music.autoplay, { Music.autoplay = it })
+                }
+                Row {
+                    TextButton(onClick = { saveAs = true }) { Text("Salva come playlist", color = Color.White) }
+                    TextButton(onClick = { Music.clearUpcoming() }) { Text("Svuota i prossimi", color = Muted) }
+                }
+                if (saveAs) NameDialog("Salva la coda come playlist", Music.source.ifBlank { "La mia coda" }) { name ->
+                    saveAs = false
+                    if (name != null) { Playlists.create(name, Music.queue.toList()); Studio.toast("Playlist creata: $name") }
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -779,8 +833,17 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
                             Text(q.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (!now) IconBtn(Icons.Rounded.Close, "Togli dalla coda", 18.dp, Muted) { Music.removeFromQueue(i) }
-                    else Ico(Icons.Rounded.GraphicEq, null, 20.dp, tint = Accent2)
+                    if (now) Ico(Icons.Rounded.GraphicEq, null, 20.dp, tint = Accent2)
+                    else Box {
+                        var qm by remember { mutableStateOf(false) }
+                        IconBtn(Icons.Rounded.MoreVert, "Opzioni coda", 20.dp, Muted) { qm = true }
+                        DropdownMenu(qm, { qm = false }, containerColor = Surface2) {
+                            if (i > Music.index + 1) MenuItem(Icons.Rounded.SkipNext, "Riproduci dopo") { qm = false; Music.moveInQueue(i, Music.index + 1) }
+                            if (i > 0) MenuItem(Icons.Rounded.ArrowUpward, "Sposta su") { qm = false; Music.moveInQueue(i, i - 1) }
+                            if (i < Music.queue.lastIndex) MenuItem(Icons.Rounded.ArrowDownward, "Sposta giù") { qm = false; Music.moveInQueue(i, i + 1) }
+                            MenuItem(Icons.Rounded.Close, "Togli dalla coda") { qm = false; Music.removeFromQueue(i) }
+                        }
+                    }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }

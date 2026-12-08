@@ -28,6 +28,10 @@ object NativeEngine {
     external fun setReviewGain(g: Float)
     /** L'anti-fischio è intervenuto dall'ultima chiamata. */
     external fun takeFeedback(): Boolean
+    /** Calibrazione: suona [signal] e registra il microfono (leggi con readRecordedDry / readRecorded). */
+    external fun calibStart(signal: FloatArray)
+    external fun calibStop()
+    external fun calibRunning(): Boolean
     external fun setBeatPlaying(on: Boolean)
     external fun seekBeat(frame: Long)
     external fun beatPosition(): Long

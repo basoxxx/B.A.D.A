@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import app.bada.rapstudio.audio.BeatGen
+import app.bada.rapstudio.audio.Calibration
+import kotlin.math.roundToInt
 import app.bada.rapstudio.audio.KeyDetect
 import app.bada.rapstudio.audio.Mixer
 import app.bada.rapstudio.audio.NativeEngine
@@ -150,8 +152,23 @@ object Studio {
         private set
 
     private fun detectSpeaker(): Boolean {
+        val ext = externalOutput() ?: return true
+        // cassa collegata con adattatore USB/jack: la riconosce la calibrazione (rientra nel microfono)
+        return ext in speakerOutputs()
+    }
+
+    /** Uscita esterna (USB, jack, Bluetooth) come "tipo:nome", o null se suona l'altoparlante del telefono. */
+    private fun externalOutput(): String? {
         val am = app.getSystemService(AudioManager::class.java)
-        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in USB_TYPES || it.type in HEADPHONE_TYPES }
+        val d = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in USB_TYPES || it.type in HEADPHONE_TYPES } ?: return null
+        return "${d.type}:${d.productName}"
+    }
+
+    private fun speakerOutputs(): Set<String> = prefs().getStringSet("speaker_outputs", emptySet()) ?: emptySet()
+    private fun markSpeakerOutput(key: String, on: Boolean) {
+        val set = speakerOutputs().toMutableSet()
+        if (on) set += key else set -= key
+        prefs().edit().putStringSet("speaker_outputs", set).apply()
     }
 
     private var deviceWatch = false
@@ -455,10 +472,149 @@ object Studio {
         beatPos = NativeEngine.beatPosition()
     }
 
+    // --- calibrazione cassa e microfono ---
+
+    /** 0 chiusa, 1 spiegazione, 2 misura cassa, 3 prova voce, 4 risultato. */
+    var calibStep by mutableIntStateOf(0)
+        private set
+    /** Secondi che mancano nella prova voce (3, 2, 1 = conto alla rovescia; poi i secondi da rappare). */
+    var calibCountdown by mutableIntStateOf(0)
+        private set
+    var calibVoiceNow by mutableStateOf(false)
+        private set
+    var calibResult by mutableStateOf<Calibration.Result?>(null)
+        private set
+    /** Alla prima registrazione si propone la calibrazione (una volta sola). */
+    var calibOffer by mutableStateOf(false)
+        private set
+    val calibrated: Boolean get() = prefs().getBoolean("calibrated", false)
+
+    fun openCalibration() {
+        if (recording) return
+        if (reviewTake != null) exitReview()
+        stopPreview(); Music.pause()
+        if (NativeEngine.isRunning()) NativeEngine.setBeatPlaying(false)
+        calibOffer = false
+        calibResult = null
+        calibStep = 1
+    }
+
+    fun closeCalibration() {
+        NativeEngine.calibStop()
+        calibStep = 0; calibVoiceNow = false
+    }
+
+    fun dismissCalibOffer(record: Boolean) {
+        calibOffer = false
+        if (record) startRecording()
+    }
+
+    /** Fa partire suono di prova e prova voce, poi mostra i volumi consigliati. */
+    fun runCalibration() {
+        if (calibStep == 2 || calibStep == 3) return
+        if (!NativeEngine.isRunning()) startEngine()
+        if (!NativeEngine.isRunning()) { toast("Microfono non disponibile"); return }
+        calibStep = 2
+        val notes = ArrayList<String>()
+        thread(name = "calibration") {
+            try {
+                var rate = engineRate
+                var room = Calibration.room(capture(Calibration.probe(rate)).first, rate)
+                if (calibStep == 0) return@thread
+                // la "cuffia" è in realtà una cassa (adattatore USB/jack): si prova la cancellazione d'eco
+                val ext = externalOutput()
+                if (ext != null && !speakerMode && room.avg > 0.02f && echoCancel) {
+                    onMain { markSpeakerOutput(ext, true); restartEngine() }
+                    rate = engineRate
+                    val with = Calibration.room(capture(Calibration.probe(rate)).first, rate)
+                    if (with.avg < room.avg * 0.7f) {
+                        room = with
+                        notes += "Ho riconosciuto una cassa collegata: attivata la cancellazione dell'eco."
+                    } else onMain { markSpeakerOutput(ext, false); restartEngine() }
+                }
+                if (calibStep == 0) return@thread
+                main.post { calibStep = 3 }
+                for (c in 3 downTo 1) { main.post { calibCountdown = c }; Thread.sleep(800) }
+                if (calibStep == 0) return@thread
+                main.post { calibVoiceNow = true; calibCountdown = Calibration.VOICE_S.toInt() }
+                val left = Thread {
+                    for (c in Calibration.VOICE_S.toInt() downTo 1) { main.post { calibCountdown = c }; Thread.sleep(1000) }
+                }.apply { start() }
+                val (dry, wet) = capture(FloatArray((Calibration.VOICE_S * rate).toInt()))
+                left.join()
+                val voice = Calibration.voice(dry, wet)
+                val r = Calibration.recommend(room, voice, if (speakerMode) 0.7f else 1f)
+                main.post {
+                    calibVoiceNow = false
+                    if (calibStep == 0) return@post
+                    calibResult = r.copy(notes = notes + r.notes)
+                    calibStep = 4
+                }
+            } catch (e: Exception) {
+                main.post { calibStep = 0; calibVoiceNow = false; toast("Calibrazione non riuscita: ${e.message ?: "errore"}") }
+            }
+        }
+    }
+
+    fun applyCalibration() {
+        val r = calibResult ?: return
+        setParam(Param.BEAT_GAIN, (r.beatGain * 20).roundToInt() / 20f)
+        setParam(Param.VOICE_GAIN, (r.voiceGain * 20).roundToInt() / 20f)
+        setParam(Param.MONITOR, if (r.monitorOn) 1f else 0f, manual = false)
+        prefs().edit().putBoolean("calibrated", true).apply()
+        calibStep = 0
+        toast("Volumi calibrati: base ${(r.beatGain * 100).roundToInt()}%, voce in cassa ${if (r.monitorOn) "${(r.voiceGain * 100).roundToInt()}%" else "spenta"}")
+    }
+
+    private fun onMain(block: () -> Unit) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        main.post { try { block() } finally { latch.countDown() } }
+        latch.await()
+    }
+
+    private fun restartEngine() {
+        NativeEngine.stop()
+        startEngine()
+    }
+
+    /** Suona [signal] e restituisce il microfono (pulito, dopo gli effetti). */
+    private fun capture(signal: FloatArray): Pair<FloatArray, FloatArray> {
+        val dryOut = ArrayList<FloatArray>(); val wetOut = ArrayList<FloatArray>()
+        val buf = FloatArray(8192); val wbuf = FloatArray(8192)
+        // il microfono appena aperto ha bisogno di un attimo
+        Thread.sleep(300)
+        NativeEngine.calibStart(signal)
+        val deadline = System.currentTimeMillis() + signal.size * 1000L / engineRate.coerceAtLeast(8000) + 4000
+        var done = false
+        while (!done) {
+            done = !NativeEngine.calibRunning() || System.currentTimeMillis() > deadline || calibStep == 0
+            while (true) {
+                val n = NativeEngine.readRecordedDry(buf)
+                val m = NativeEngine.readRecorded(wbuf)
+                if (n > 0) dryOut += buf.copyOf(n)
+                if (m > 0) wetOut += wbuf.copyOf(m)
+                if (n <= 0 && m <= 0) break
+            }
+            if (!done) Thread.sleep(30)
+        }
+        NativeEngine.calibStop()
+        fun join(l: List<FloatArray>): FloatArray {
+            val out = FloatArray(l.sumOf { it.size }); var k = 0
+            l.forEach { it.copyInto(out, k); k += it.size }
+            return out
+        }
+        return join(dryOut) to join(wetOut)
+    }
+
     // --- registrazione ---
 
     fun startRecording() {
         if (recording || engineRate <= 0) return
+        if (!calibrated && !prefs().getBoolean("calib_offered", false)) {
+            prefs().edit().putBoolean("calib_offered", true).apply()
+            calibOffer = true
+            return
+        }
         if (reviewTake != null) exitReview()
         stopPreview()
         Music.pause()
