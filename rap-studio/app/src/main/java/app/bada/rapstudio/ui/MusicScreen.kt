@@ -77,6 +77,7 @@ fun MusicScreen(onUseAsBeat: (Music.Track) -> Unit) {
     LaunchedEffect(Unit) { Music.loadLibrary() }
     NotificationPermission()
     val open = Playlists.byId(ui.openPlaylist)
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
     Column(Modifier.fillMaxSize().background(Bg)) {
         if (open != null) { PlaylistDetail(open, onUseAsBeat); return@Column }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,6 +96,7 @@ fun MusicScreen(onUseAsBeat: (Music.Track) -> Unit) {
             1 -> SearchSection(onUseAsBeat)
             else -> LibrarySection(onUseAsBeat)
         }
+    }
     }
 }
 
@@ -620,6 +622,11 @@ private fun RoundAction(icon: ImageVector, desc: String, tint: Color = Color.Whi
 @Composable
 fun MiniPlayer(onUseAsBeat: (Music.Track) -> Unit) {
     val t = Music.current ?: return
+    CompositionLocalProvider(LocalContentColor provides Color.White) { MiniPlayerBar(t, onUseAsBeat) }
+}
+
+@Composable
+private fun MiniPlayerBar(t: Music.Track, onUseAsBeat: (Music.Track) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF212121)).clickable { Music.expanded = true }.semantics { contentDescription = "Apri il player" },
@@ -649,6 +656,8 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
     val t = Music.current ?: run { Music.expanded = false; return }
     BackHandler { Music.expanded = false }
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // fuori dallo Scaffold il colore del testo predefinito è nero: qui tutto bianco
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3A3150), Color(0xFF15121D), Bg)))
         .clickable(enabled = false) {}) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) {
@@ -751,4 +760,5 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+}
 }
