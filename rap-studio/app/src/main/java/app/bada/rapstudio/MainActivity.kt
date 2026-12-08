@@ -1,6 +1,10 @@
 package app.bada.rapstudio
 
 import android.Manifest
+import app.bada.rapstudio.music.Music
+import app.bada.rapstudio.ui.MiniPlayer
+import app.bada.rapstudio.ui.MusicScreen
+import app.bada.rapstudio.ui.NowPlaying
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -94,6 +98,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: Intent?) {
         i ?: return
         Updater.handleInstallStatus(this, i)?.let { Studio.toast(it); return }
+        if (i.getBooleanExtra("open_music", false)) { Music.expanded = Music.current != null; i.removeExtra("open_music"); return }
         when (i.action) {
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
@@ -124,7 +129,7 @@ class MainActivity : ComponentActivity() {
         var site by remember { mutableStateOf<Site?>(null) }
         val snack = remember { SnackbarHostState() }
 
-        LaunchedEffect(Unit) { while (true) { Studio.tick(); delay(50) } }
+        LaunchedEffect(Unit) { while (true) { Studio.tick(); Music.tick(); delay(50) } }
         LaunchedEffect(Studio.message) {
             Studio.message?.let { snack.showSnackbar(it); Studio.message = null }
         }
@@ -138,12 +143,20 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val useAsBeat: (Music.Track) -> Unit = { t ->
+            Music.pause(); Music.expanded = false; tab = 0
+            if (t.yt != null) Studio.importYouTube(t.yt, t.title) else t.uri?.let { Studio.importFile(Uri.parse(it)) }
+        }
+        Box(Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
             bottomBar = {
-                NavigationBar {
-                    listOf("🎙" to "Studio", "🎵" to "Basi", "💿" to "Canzoni", "⚙" to "Impostazioni").forEachIndexed { i, (icon, label) ->
-                        NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label, maxLines = 1) })
+                Column {
+                    MiniPlayer(onUseAsBeat = useAsBeat)
+                    NavigationBar {
+                        listOf("🎙" to "Studio", "🎵" to "Basi", "🎧" to "Musica", "💿" to "Canzoni", "⚙" to "Impost.").forEachIndexed { i, (icon, label) ->
+                            NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label, maxLines = 1) })
+                        }
                     }
                 }
             },
@@ -152,11 +165,15 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                     0 -> StudioScreen(onPickBeat = { tab = 1 })
                     1 -> BeatsScreen(onChosen = { tab = 0 }, onOpenSite = { site = it })
-                    2 -> TakesScreen(launch = { startActivity(it) })
+                    2 -> MusicScreen(onUseAsBeat = useAsBeat)
+                    3 -> TakesScreen(launch = { startActivity(it) })
                     else -> SettingsScreen(onCheckUpdates = { checkUpdates(force = true) })
                 }
                 BusyOverlay()
             }
+        }
+        if (Music.expanded) NowPlaying(onUseAsBeat = useAsBeat)
+        app.bada.rapstudio.ui.AddToPlaylistDialog()
         }
 
         Studio.ytFallback?.let { f ->

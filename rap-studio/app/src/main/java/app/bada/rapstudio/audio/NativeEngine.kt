@@ -10,6 +10,11 @@ object NativeEngine {
     external fun isRunning(): Boolean
     external fun sampleRate(): Int
     external fun outputDeviceId(): Int
+    /** Altoparlante del telefono: microfono con cancellazione d'eco e niente voce in cassa. */
+    external fun setSpeakerMode(on: Boolean)
+    external fun speakerMode(): Boolean
+    /** Buchi del microfono dall'ultima chiamata. */
+    external fun takeUnderruns(): Int
 
     /** Base già decodificata: 16 bit stereo interleaved al sample rate del motore. */
     external fun loadBeat(data: ShortArray)

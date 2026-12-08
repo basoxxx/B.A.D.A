@@ -68,26 +68,46 @@ public:
         rate_ = output_->getSampleRate();
         outChannels_ = output_->getChannelCount();
 
-        oboe::AudioStreamBuilder in;
-        in.setDirection(oboe::Direction::Input)
-            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-            ->setSharingMode(oboe::SharingMode::Exclusive)
-            ->setFormat(oboe::AudioFormat::Float)
-            ->setChannelCount(oboe::ChannelCount::Mono)
-            ->setSampleRate(rate_)
-            ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
-            ->setInputPreset(oboe::InputPreset::VoicePerformance);  // niente cancellazione eco/rumore: voce pulita
-        r = in.openStream(input_);
-        if (r != oboe::Result::OK) {
-            LOGE("microfono: %s", oboe::convertToText(r));
-            in.setInputPreset(oboe::InputPreset::Unprocessed);
-            r = in.openStream(input_);
-            if (r != oboe::Result::OK) { closeLocked(); return -2; }
+        // Con l'altoparlante del telefono la base rientra nel microfono: si usa il percorso "chiamata"
+        // di Android, che ha la cancellazione d'eco. Con cuffie/USB la voce resta pulita (VoicePerformance).
+        const bool speaker = speaker_.load();
+        const oboe::InputPreset presets[] = {
+            speaker ? oboe::InputPreset::VoiceCommunication : oboe::InputPreset::VoicePerformance,
+            oboe::InputPreset::Unprocessed, oboe::InputPreset::VoiceRecognition,
+        };
+        r = oboe::Result::ErrorInternal;
+        for (auto preset : presets) {
+            for (auto sharing : {oboe::SharingMode::Exclusive, oboe::SharingMode::Shared}) {
+                oboe::AudioStreamBuilder in;
+                in.setDirection(oboe::Direction::Input)
+                    ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+                    ->setSharingMode(sharing)
+                    ->setFormat(oboe::AudioFormat::Float)
+                    ->setChannelCount(oboe::ChannelCount::Mono)
+                    ->setSampleRate(rate_)
+                    ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+                    ->setInputPreset(preset);
+                r = in.openStream(input_);
+                if (r == oboe::Result::OK) break;
+                LOGE("microfono (preset %d): %s", int(preset), oboe::convertToText(r));
+            }
+            if (r == oboe::Result::OK) break;
         }
+        if (r != oboe::Result::OK) { closeLocked(); return -2; }
+        inBurst_ = std::max(32, input_->getFramesPerBurst());
         inBuf_.assign(size_t(std::max(4096, output_->getBufferCapacityInFrames() * 2)), 0.f);
+        fifo_.assign(1 << 15, 0.f);
+        fifoR_ = fifoW_ = 0;
+        primed_ = false;
+        lastMic_ = 0.f;
+        // riserva iniziale: due blocchi del più grande tra microfono e uscita; cresce se ci sono buchi
+        target_ = 2 * std::max(inBurst_, output_->getFramesPerBurst());
         chain_.init(float(rate_));
-        // Buffer di uscita più piccolo possibile senza scatti: 2 burst.
-        output_->setBufferSizeInFrames(output_->getFramesPerBurst() * 2);
+        // Buffer di uscita: si parte da 2 blocchi e il LatencyTuner lo allarga da solo se il telefono scricchiola.
+        const int burst = output_->getFramesPerBurst();
+        output_->setBufferSizeInFrames(burst * 2);
+        tuner_ = std::make_unique<oboe::LatencyTuner>(*output_);
+        tuner_->setMinimumBufferSize(burst * 2);
 
         r = input_->requestStart();
         if (r == oboe::Result::OK) r = output_->requestStart();
@@ -104,24 +124,8 @@ public:
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream*, void* audioData, int32_t numFrames) override {
         auto* out = static_cast<float*>(audioData);
-        int got = 0;
-        if (input_) {
-            // Se il microfono ha accumulato troppo (avvio, scatti) butta il vecchio: meglio un salto che ritardo.
-            auto avail = input_->getAvailableFrames();
-            if (avail && avail.value() > numFrames * 3) {
-                int drop = avail.value() - numFrames;
-                while (drop > 0) {
-                    int n = std::min<int>(drop, int(inBuf_.size()));
-                    auto res = input_->read(inBuf_.data(), n, 0);
-                    if (!res || res.value() <= 0) break;
-                    drop -= res.value();
-                }
-            }
-            int want = std::min<int>(numFrames, int(inBuf_.size()));
-            auto res = input_->read(inBuf_.data(), want, 0);
-            if (res) got = res.value();
-        }
-        for (int i = got; i < numFrames && i < int(inBuf_.size()); ++i) inBuf_[i] = 0.f;
+        if (tuner_) tuner_->tune();
+        fillMic(numFrames);
 
         if (recordPending_.exchange(false)) {
             recStartBeatPos_.store(beatPos_.load());
@@ -144,12 +148,13 @@ public:
             float voice = chain_.process(mic);
             if (i == 0) chainLatency_.store(chain_.latency());
             if (rec) { ring_.push(voice); dryRing_.push(mic); }
+            const bool live = monitor && !speaker_.load();  // in altoparlante la voce non torna in cassa (niente ritorno)
             float b = 0;
             if (beatOk && pos < frames) {
                 b = (beat_[size_t(pos) * 2] + beat_[size_t(pos) * 2 + 1]) * (0.5f / 32768.f);  // somma mono
                 ++pos;
             }
-            float y = b * beatGain + (monitor ? voice * voiceGain : 0.f);
+            float y = b * beatGain + (live ? voice * voiceGain : 0.f);
             y = y > 1.f || y < -1.f ? std::tanh(y) : y;  // limitatore morbido: niente distorsione digitale dura
             for (int c = 0; c < outChannels_; ++c) out[i * outChannels_ + c] = y;
         }
@@ -159,6 +164,50 @@ public:
         }
         peak_.store(std::max(peak, peak_.load() * 0.9f));
         return oboe::DataCallbackResult::Continue;
+    }
+
+    /**
+     * Microfono -> inBuf_ senza buchi. Il microfono consegna blocchi di misura diversa dall'uscita:
+     * tutto quello che arriva va in un serbatoio (fifo_) e se ne prende sempre esattamente numFrames.
+     * Prima si riempivano i buchi con zeri: decine di micro-scatti al secondo, il "gracchiare".
+     */
+    void fillMic(int numFrames) {
+        if ((int)inBuf_.size() < numFrames) numFrames = int(inBuf_.size());
+        const size_t cap = fifo_.size(), mask = cap - 1;
+        if (input_) {
+            for (int k = 0; k < 8; ++k) {  // svuota il microfono (non bloccante)
+                size_t space = cap - (fifoW_ - fifoR_);
+                int want = int(std::min<size_t>(space, tmp_.size()));
+                if (want <= 0) break;
+                auto res = input_->read(tmp_.data(), want, 0);
+                if (!res || res.value() <= 0) break;
+                for (int i = 0; i < res.value(); ++i) fifo_[(fifoW_++) & mask] = tmp_[i];
+                if (res.value() < want) break;
+            }
+        }
+        size_t fill = fifoW_ - fifoR_;
+        if (!primed_) {
+            // si parte solo con una riserva piena: da lì in poi niente buchi
+            if ((int)fill >= target_ + numFrames) primed_ = true;
+            else { for (int i = 0; i < numFrames; ++i) inBuf_[i] = 0.f; fifoDelay_.store(target_); return; }
+        }
+        // troppa riserva (il microfono era fermo e poi ha consegnato tutto insieme): si torna al livello giusto
+        if ((int)fill > target_ * 4 + numFrames) { fifoR_ = fifoW_ - size_t(target_ + numFrames); fill = fifoW_ - fifoR_; }
+        bool under = false;
+        for (int i = 0; i < numFrames; ++i) {
+            if (fifoW_ > fifoR_) { lastMic_ = fifo_[(fifoR_++) & mask]; inBuf_[i] = lastMic_; }
+            else { under = true; lastMic_ *= 0.97f; inBuf_[i] = lastMic_; }  // buco: sfuma invece di uno scatto
+        }
+        if (under) {
+            // buco: riserva più grande (fino a ~8 blocchi) e si riparte pieni
+            target_ = std::min(target_ + inBurst_, 8 * std::max(inBurst_, numFrames));
+            primed_ = false;
+            underruns_.fetch_add(1);
+        }
+        // piccole derive di orologio: 1 campione in più o in meno per blocco, inudibile
+        fill = fifoW_ - fifoR_;
+        if ((int)fill > target_ * 2 && fill > 0) ++fifoR_;
+        fifoDelay_.store(int(fifoW_ - fifoR_));
     }
 
     // Cuffie/USB collegate o scollegate: Oboe chiude lo stream, lo riapriamo sul nuovo dispositivo.
@@ -204,10 +253,14 @@ public:
         double ms = 0;
         if (output_) { auto l = output_->calculateLatencyMillis(); if (l) ms += l.value(); }
         if (input_) { auto l = input_->calculateLatencyMillis(); if (l) ms += l.value(); }
-        return int(ms * rate_ / 1000.0);
+        // + la riserva del microfono (la voce arriva in ritardo di quel tanto)
+        return int(ms * rate_ / 1000.0) + fifoDelay_.load();
     }
 
     void setParam(int p, float v) { chain_.set(p, v); }
+    void setSpeaker(bool on) { speaker_.store(on); }
+    bool speaker() const { return speaker_.load(); }
+    int takeUnderruns() { return underruns_.exchange(0); }
     float peak() { return peak_.exchange(0.f); }
     float pitchHz() const { return chain_.autotune().detectedHz(); }
     float correction() const { return chain_.autotune().correction(); }
@@ -221,6 +274,7 @@ public:
 private:
     void closeLocked() {
         running_.store(false);
+        tuner_.reset();
         if (output_) { output_->stop(); output_->close(); output_.reset(); }
         if (input_) { input_->stop(); input_->close(); input_.reset(); }
     }
@@ -228,6 +282,15 @@ private:
     std::mutex streamLock_;
     std::shared_ptr<oboe::AudioStream> output_, input_;
     std::vector<float> inBuf_;
+    std::vector<float> tmp_ = std::vector<float>(4096);
+    std::vector<float> fifo_;
+    size_t fifoR_ = 0, fifoW_ = 0;
+    int target_ = 512, inBurst_ = 192;
+    bool primed_ = false;
+    float lastMic_ = 0.f;
+    std::atomic<int> fifoDelay_{0}, underruns_{0};
+    std::atomic<bool> speaker_{false};
+    std::unique_ptr<oboe::LatencyTuner> tuner_;
     int rate_ = 48000, outChannels_ = 2;
     dsp::VoiceChain chain_;
     Ring ring_, dryRing_;
@@ -255,6 +318,9 @@ FN(void, stop)(JNIEnv*, jobject) { engine().stop(); }
 FN(jboolean, isRunning)(JNIEnv*, jobject) { return engine().running(); }
 FN(jint, sampleRate)(JNIEnv*, jobject) { return engine().rate(); }
 FN(jint, outputDeviceId)(JNIEnv*, jobject) { return engine().outputDeviceId(); }
+FN(void, setSpeakerMode)(JNIEnv*, jobject, jboolean on) { engine().setSpeaker(on); }
+FN(jboolean, speakerMode)(JNIEnv*, jobject) { return engine().speaker(); }
+FN(jint, takeUnderruns)(JNIEnv*, jobject) { return engine().takeUnderruns(); }
 
 FN(void, loadBeat)(JNIEnv* env, jobject, jshortArray data) {
     jsize n = env->GetArrayLength(data);

@@ -14,6 +14,7 @@ Vive nello stesso repo di Offtrack (B.A.D.A) ma è un'app separata: si installa 
 Adattatore USB-C con DAC e microfono → splitter TRRS: spina rosa al microfono, verde alla cassa.
 L'uscita è sempre mono (lo stesso segnale sui due canali), quindi una cassa con un solo ingresso riceve base e voce.
 Il Bluetooth funziona solo per ascoltare: per registrare ha troppo ritardo.
+Senza adattatore va bene anche il microfono del telefono: la base esce dall'altoparlante, la voce no (così non rientra nel microfono) e Android toglie l'eco. Con cuffie o USB ti senti anche in diretta.
 
 ## Cosa fa
 
@@ -22,6 +23,9 @@ Il Bluetooth funziona solo per ascoltare: per registrare ha troppo ritardo.
 - **Catena voce da studio**: noise gate, pulizia del rimbombo, EQ (corpo/presenza/aria), de-esser, compressore con ginocchio morbido, saturazione, doppia voce, eco a tempo con la base, riverbero con pre-delay.
 - **Basi**: ricerca su YouTube e download dell'audio con [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor); browser interno per NCS, Pixabay Music, Free Music Archive, ccMixter e Looperman (ogni download diventa una base); import da file, da link o da "Condividi" di qualsiasi app.
 - **Crea base** (Basi → ✨ Crea): generatore di basi trap dentro l'app. Stile (Trap, Dark, Melodico, Drill NY, Drill UK, Jersey club, Boom bap, Lo-fi, Reggaeton, Afro), strumento (campane, piano, Rhodes, pluck, synth, marimba, pad, flauto), tonalità, BPM, lunghezza, hi-hat roll e glide dell'808. Ogni volta esce una base nuova con intro, ritornelli, strofe e outro; è tua e si può pubblicare senza licenze.
+- **Registra sopra (punch-in)**: torni indietro sulla base dentro l'ultima take e premi REC: la nuova parte sostituisce la vecchia solo nel tratto che registri, con dissolvenza di 10 ms. "Nuova take" per registrare a parte.
+- **Musica (MusicaLibera)**: player stile Spotify con ricerca YouTube senza pubblicità, riproduzione in background con notifica e schermata di blocco, coda, casuale, ripeti, download in Musica/MusicaLibera e libreria del telefono. **Playlist**: si creano mentre ascolti (⋮ → Aggiungi a playlist), si **importano da Spotify** (link di una playlist o album pubblico, oppure un elenco "Artista - Titolo") e con **⬇ Scarica tutto** finiscono sul telefono, 2 brani alla volta. Ogni brano, dal menu, dal mini-player (🎤) o dalla schermata In riproduzione, si può **usare come base** nello Studio.
+- **Audio stabile**: il microfono passa da un piccolo serbatoio elastico (niente buchi = niente gracchiare) e il buffer d'uscita si allarga da solo se il telefono non sta al passo.
 - **Testo**: blocco note nello Studio, salvato per ogni base, in grande mentre registri.
 - **Canzoni**: viene salvata anche la voce pulita, quindi **stile e tonalità si cambiano dopo aver registrato**. Volume base/voce, sync fine al millisecondo, export in M4A con base e voce insieme, salvataggio in Musica/Rap Studio e condivisione (WhatsApp ecc.) con i crediti della base nel messaggio.
 

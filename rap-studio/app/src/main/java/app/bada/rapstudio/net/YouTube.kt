@@ -67,7 +67,10 @@ object YouTube {
     }
 
     /** URL diretto dell'audio, per l'anteprima senza scaricare. */
-    fun previewUrl(url: String): String = bestAudio(StreamInfo.getInfo(ServiceList.YouTube, url)).content
+    fun previewUrl(url: String): String { init(); return bestAudio(StreamInfo.getInfo(ServiceList.YouTube, url)).content }
+
+    /** ID del video (11 caratteri) da un link, per le copertine i.ytimg.com. */
+    fun videoId(url: String): String? = LINK.find(url)?.groupValues?.get(1)
 
     fun download(url: String, dir: File, id: String, onProgress: (Float) -> Unit): Audio {
         init()

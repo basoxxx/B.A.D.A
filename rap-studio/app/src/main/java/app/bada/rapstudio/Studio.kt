@@ -1,5 +1,7 @@
 package app.bada.rapstudio
 
+import app.bada.rapstudio.music.Music
+import app.bada.rapstudio.audio.Punch
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -77,6 +79,23 @@ object Studio {
     private var micCheckPeak = 0f
     private var loadedRate = 0
     private var writer: Thread? = null
+
+    /** Take su cui si registra sopra se si preme REC adesso (si è tornati indietro dentro di lei). */
+    var punchTarget by mutableStateOf<Take?>(null)
+        private set
+    /** L'utente ha scelto "nuova take" invece di registrare sopra. */
+    var punchOff by mutableStateOf(false)
+
+    private fun findPunchTarget(): Take? {
+        val b = beat ?: return null
+        if (punchOff || engineRate <= 0) return null
+        val t = takes.firstOrNull { it.beatId == b.id } ?: return null   // solo l'ultima della base
+        if (t.rate != engineRate) return null
+        val pos = beatPos
+        val start = t.beatStart - t.latency
+        // da metà secondo dopo l'inizio fino alla fine: ripartire da capo fa una take nuova
+        return if (pos > start + t.rate / 2 && pos < start + t.frames) t else null
+    }
     private var player: MediaPlayer? = null
 
     fun init(ctx: Context) {
@@ -119,8 +138,43 @@ object Studio {
 
     // --- motore ---
 
+    /** Vero se il suono esce dall'altoparlante del telefono (niente cuffie, USB o Bluetooth). */
+    var speakerMode by mutableStateOf(false)
+        private set
+
+    private fun detectSpeaker(): Boolean {
+        val am = app.getSystemService(AudioManager::class.java)
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in USB_TYPES || it.type in HEADPHONE_TYPES }
+    }
+
+    private var deviceWatch = false
+
+    /** Cuffie/USB collegate o scollegate: il motore riparte con il microfono giusto. */
+    private fun watchDevices() {
+        if (deviceWatch) return
+        deviceWatch = true
+        val am = app.getSystemService(AudioManager::class.java)
+        am.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = changed()
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = changed()
+            private fun changed() {
+                if (!NativeEngine.isRunning() || recording) return
+                if (detectSpeaker() == NativeEngine.speakerMode()) { updateOutputName(); return }
+                val wasPlaying = NativeEngine.isBeatPlaying()
+                val pos = NativeEngine.beatPosition()
+                NativeEngine.stop()
+                startEngine()
+                if (beat != null && pos > 0) NativeEngine.seekBeat(pos)
+                if (wasPlaying) NativeEngine.setBeatPlaying(true)
+            }
+        }, main)
+    }
+
     fun startEngine() {
+        watchDevices()
         if (NativeEngine.isRunning()) { engineRate = NativeEngine.sampleRate(); return }
+        speakerMode = detectSpeaker()
+        NativeEngine.setSpeakerMode(speakerMode)
         val r = NativeEngine.start(0)
         if (r <= 0) {
             engineError = "Non riesco ad aprire microfono e uscita audio (errore $r)"
@@ -155,6 +209,10 @@ object Studio {
         }
     }
 
+    private val HEADPHONE_TYPES = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+    )
     private val USB_TYPES = setOf(AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY)
 
     /** Chiamato dall'interfaccia ogni ~50 ms. */
@@ -168,6 +226,7 @@ object Studio {
         }
         beatPos = NativeEngine.beatPosition()
         playing = NativeEngine.isBeatPlaying()
+        if (!recording) punchTarget = findPunchTarget()
         level = NativeEngine.inputPeak()
         micCheckLeft?.let {
             micCheckPeak = maxOf(micCheckPeak, level)
@@ -299,8 +358,15 @@ object Studio {
         toast("Autotune in ${KeyDetect.NOTE_NAMES[b.key]} ${if (b.minor) "minore" else "maggiore"}")
     }
 
+    /** La musica di MusicaLibera si ferma quando parte la base o si registra (e viceversa). */
+    fun pauseForMusic() {
+        stopPreview()
+        if (NativeEngine.isRunning() && NativeEngine.isBeatPlaying() && !recording) NativeEngine.setBeatPlaying(false)
+    }
+
     fun togglePlay() {
         if (beat == null || beatLoading != null) return
+        if (!NativeEngine.isBeatPlaying()) Music.pause()
         if (beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames) NativeEngine.seekBeat(0)
         NativeEngine.setBeatPlaying(!NativeEngine.isBeatPlaying())
     }
@@ -315,11 +381,13 @@ object Studio {
     fun startRecording() {
         if (recording || engineRate <= 0) return
         stopPreview()
+        Music.pause()
         val rate = engineRate
         val id = lib.newId()
         val file = File(lib.takesDir, "$id.wav")
         val dryFile = File(lib.takesDir, "${id}_dry.wav")
         val recParams = params.toList()
+        val punch = punchTarget
         if (beat != null && beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames - rate) NativeEngine.seekBeat(0)
         NativeEngine.startRecording()
         if (beat != null) NativeEngine.setBeatPlaying(true)
@@ -359,8 +427,24 @@ object Studio {
                 recParams = recParams,
                 fxName = Style.byId(styleAtStart)?.name,
             )
-            lib.saveTake(take)
-            main.post { refresh(); toast("Registrazione salvata") }
+            if (punch != null) {
+                val off = Punch.offset(punch.beatStart, punch.latency, take.beatStart, take.latency)
+                val fade = rate / 100  // 10 ms
+                val oldWet = lib.takeFile(punch); val oldDry = lib.takeDryFile(punch)
+                val wet = Punch.splice(WavWriter.readMono(oldWet), WavWriter.readMono(file), off, fade)
+                WavWriter(oldWet, rate).use { it.write(wet, wet.size) }
+                if (oldDry.exists() && dryFile.exists()) {
+                    val dry = Punch.splice(WavWriter.readMono(oldDry), WavWriter.readMono(dryFile), off, fade)
+                    WavWriter(oldDry, rate).use { it.write(dry, dry.size) }
+                }
+                file.delete(); dryFile.delete()
+                lib.saveTake(punch.copy(frames = wet.size.toLong(), chainLatency = maxOf(punch.chainLatency, chainLat)))
+                val sec = off / rate
+                main.post { refresh(); toast("Registrato sopra «${punch.name}» da ${sec / 60}:${"%02d".format(sec % 60)}") }
+            } else {
+                lib.saveTake(take)
+                main.post { refresh(); toast("Registrazione salvata") }
+            }
         }
     }
 
@@ -465,6 +549,7 @@ object Studio {
     private fun play(id: String, file: File?, url: String? = null) {
         stopPreview()
         if (NativeEngine.isBeatPlaying()) NativeEngine.setBeatPlaying(false)
+        Music.pause()
         val mp = MediaPlayer()
         try {
             if (file != null) mp.setDataSource(file.absolutePath) else mp.setDataSource(url)

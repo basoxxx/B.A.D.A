@@ -67,6 +67,11 @@ dependencies {
     implementation("com.google.oboe:oboe:1.9.3")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // MusicaLibera: player con notifica e schermata di blocco, copertine
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-session:1.8.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
 
     val bom = platform("androidx.compose:compose-bom:2025.12.01")
     implementation(bom)

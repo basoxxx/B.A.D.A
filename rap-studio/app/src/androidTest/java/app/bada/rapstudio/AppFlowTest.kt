@@ -141,6 +141,20 @@ class AppFlowTest {
         assertTrue("registrazione di almeno 4 s", take.seconds > 4)
         shot("dopo_registrazione")
 
+        // --- registra sopra (punch-in): si torna a 2 s e si registra 2 s ---
+        inst.runOnMainSync { Studio.seek(2.0f * Studio.engineRate / Studio.beatFrames) }
+        Thread.sleep(700); shot("punch_pronto")
+        log("punch-in pronto: ${Studio.punchTarget?.name}  altoparlante=${Studio.speakerMode}")
+        if (Studio.punchTarget != null) {
+            val before = take.frames
+            find(By.desc("Registra")).click(); Thread.sleep(2500)
+            inst.runOnMainSync { Studio.stopRecording() }
+            val t3 = System.currentTimeMillis()
+            while (Studio.takes[0].frames == before && System.currentTimeMillis() - t3 < 15_000) Thread.sleep(200)
+            assertEquals("punch-in: nessuna take nuova", 1, Studio.takes.size)
+            log("punch-in: frame ${before} -> ${Studio.takes[0].frames}")
+        }
+
         // --- pannello avanzato dello Studio ---
         find(By.desc("Effetti")).click(); Thread.sleep(800); shot("effetti")
         dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 1f)
@@ -168,7 +182,20 @@ class AppFlowTest {
         // --- le altre schede ---
         find(By.text("Basi")).click(); find(By.text("Le mie")).click(); Thread.sleep(600); shot("le_mie_basi")
         find(By.text("Siti gratis")).click(); Thread.sleep(600); shot("siti_gratis")
-        find(By.text("Impostazioni")).click(); Thread.sleep(600); shot("impostazioni")
+        find(By.text("Impost.")).click(); Thread.sleep(600); shot("impostazioni")
+
+        // --- MusicaLibera: playlist (la ricerca YouTube dipende dalla rete: solo nel resoconto) ---
+        find(By.text("Musica")).click(); Thread.sleep(800); shot("musica")
+        find(By.text("🎶 Playlist")).click(); Thread.sleep(500)
+        find(By.text("➕ Nuova")).click()
+        find(By.clazz("android.widget.EditText")).text = "Allenamento"
+        find(By.text("OK")).click(); Thread.sleep(700); shot("playlist_nuova")
+        assertTrue("playlist creata", app.bada.rapstudio.music.Playlists.all.any { it.name == "Allenamento" })
+        inst.runOnMainSync { app.bada.rapstudio.music.Playlists.import("Sfera Ebbasta - Ciny\nGuè - Chico") }
+        val t4 = System.currentTimeMillis()
+        while (app.bada.rapstudio.music.Playlists.importing != null && System.currentTimeMillis() - t4 < 90_000) Thread.sleep(500)
+        log("import elenco: ${app.bada.rapstudio.music.Playlists.all.map { it.name + "=" + it.tracks.size }}")
+        dev.pressBack(); Thread.sleep(600); shot("playlist_elenco")
         log("TUTTO OK")
     }
 }

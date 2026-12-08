@@ -99,6 +99,7 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                     else -> Visualizer()
                 }
             }
+            PunchChip()
             PresetCarousel()
             BottomControls(onLyrics = { sheet = 2 }, onFx = { sheet = 1 })
         }
@@ -272,6 +273,28 @@ private fun PresetCarousel() {
 }
 
 /** Testo · REC · Effetti. */
+/** "Registri sopra": si è tornati indietro dentro l'ultima take, REC la sostituisce da lì. */
+@Composable
+private fun PunchChip() {
+    val s = Studio
+    val t = s.punchTarget
+    if (s.recording || s.beat == null || (t == null && !s.punchOff)) return
+    val rate = s.engineRate.coerceAtLeast(1)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clip(RoundedCornerShape(50))
+            .background(if (t != null) Hot.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (t != null) "⏺ Registri sopra «${t.name}» da ${formatTime(s.beatPos.toDouble() / rate)}"
+            else "Nuova take (non registri sopra)",
+            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { s.punchOff = !s.punchOff }) { Text(if (t != null) "Nuova take" else "Registra sopra", fontSize = 12.sp) }
+    }
+}
+
 @Composable
 private fun BottomControls(onLyrics: () -> Unit, onFx: () -> Unit) {
     val s = Studio
@@ -326,6 +349,11 @@ private fun MicRow() {
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
         OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("🎚 Regola mic") }
     }
+    if (s.speakerMode) Text(
+        "📱 Microfono del telefono: la base esce dall'altoparlante, la tua voce no (così non rientra) e Android toglie l'eco. " +
+            "Con le cuffie ti senti anche in diretta.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+    )
 }
 
 @Composable
@@ -333,7 +361,7 @@ private fun Guide() {
     Card(colors = CardDefaults.cardColors(containerColor = Accent.copy(alpha = 0.12f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Come si usa", style = MaterialTheme.typography.titleMedium)
-            Text("1. Collega l'adattatore: microfono nel rosa, cassa nel verde.")
+            Text("1. Va bene anche il microfono del telefono; con le cuffie ti senti in diretta.")
             Text("2. Scegli una base: tonalità e tempo li capisce l'app.")
             Text("3. Premi \"Regola mic\" e rappa forte per 4 secondi.")
             Text("4. Scegli uno stile voce e premi il pulsante rosso.")
