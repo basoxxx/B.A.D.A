@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -38,6 +37,7 @@ import app.bada.rapstudio.data.Source
 import app.bada.rapstudio.data.Take
 import app.bada.rapstudio.net.WebDownload
 import app.bada.rapstudio.net.YouTube
+import app.bada.rapstudio.net.Http
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -89,14 +89,15 @@ object Studio {
     private fun findPunchTarget(): Take? {
         val b = beat ?: return null
         if (punchOff || engineRate <= 0) return null
-        val t = takes.firstOrNull { it.beatId == b.id } ?: return null   // solo l'ultima della base
+        // in riascolto si registra sopra la take che stai ascoltando, altrimenti sull'ultima della base
+        val t = reviewTake?.takeIf { it.beatId == b.id } ?: takes.firstOrNull { it.beatId == b.id } ?: return null
         if (t.rate != engineRate) return null
         val pos = beatPos
         val start = t.beatStart - t.latency
         // da metà secondo dopo l'inizio fino alla fine: ripartire da capo fa una take nuova
         return if (pos > start + t.rate / 2 && pos < start + t.frames) t else null
     }
-    private var player: MediaPlayer? = null
+    private var player: androidx.media3.exoplayer.ExoPlayer? = null
 
     fun init(ctx: Context) {
         if (::lib.isInitialized) return
@@ -106,6 +107,8 @@ object Studio {
         params.clear()
         for (i in 0 until Param.COUNT) params.add(p.getFloat("p$i", Param.DEFAULTS[i]))
         styleId = p.getString("style", if (p.contains("p0")) null else "trap")
+        loadUserStyles()
+        echoCancel = p.getBoolean("echo_cancel", true)
         if (!p.contains("p0")) Style.byId("trap")?.let { st -> st.applyTo(params.toFloatArray()).forEachIndexed { i, v -> params[i] = v } }
         autoKey = p.getBoolean("auto_key", true)
         showGuide = p.getBoolean("guide", true)
@@ -149,6 +152,21 @@ object Studio {
 
     private var deviceWatch = false
 
+    /** Con l'altoparlante del telefono: microfono "da chiamata" con cancellazione d'eco (la base non rientra). */
+    var echoCancel by mutableStateOf(true)
+        private set
+
+    fun setEchoCancelOn(on: Boolean) {
+        echoCancel = on
+        prefs().edit().putBoolean("echo_cancel", on).apply()
+        if (NativeEngine.isRunning() && !recording && speakerMode) {
+            val pos = NativeEngine.beatPosition(); val was = NativeEngine.isBeatPlaying()
+            NativeEngine.stop(); startEngine()
+            if (pos > 0) NativeEngine.seekBeat(pos)
+            if (was) NativeEngine.setBeatPlaying(true)
+        }
+    }
+
     /** Cuffie/USB collegate o scollegate: il motore riparte con il microfono giusto. */
     private fun watchDevices() {
         if (deviceWatch) return
@@ -159,7 +177,7 @@ object Studio {
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = changed()
             private fun changed() {
                 if (!NativeEngine.isRunning() || recording) return
-                if (detectSpeaker() == NativeEngine.speakerMode()) { updateOutputName(); return }
+                if ((detectSpeaker() && echoCancel) == NativeEngine.speakerMode() && detectSpeaker() == speakerMode) { updateOutputName(); return }
                 val wasPlaying = NativeEngine.isBeatPlaying()
                 val pos = NativeEngine.beatPosition()
                 NativeEngine.stop()
@@ -174,7 +192,7 @@ object Studio {
         watchDevices()
         if (NativeEngine.isRunning()) { engineRate = NativeEngine.sampleRate(); return }
         speakerMode = detectSpeaker()
-        NativeEngine.setSpeakerMode(speakerMode)
+        NativeEngine.setSpeakerMode(speakerMode && echoCancel)
         val r = NativeEngine.start(0)
         if (r <= 0) {
             engineError = "Non riesco ad aprire microfono e uscita audio (errore $r)"
@@ -247,6 +265,46 @@ object Studio {
         NativeEngine.setParam(id, v)
         prefs().edit().putFloat("p$id", v).apply()
         if (manual && id in Param.FX && styleId != null) { styleId = null; prefs().edit().remove("style").apply() }
+    }
+
+    /** Preset voce salvati dall'utente (come i Vocal Presets di Voloco). */
+    val userStyles = mutableStateListOf<Style>()
+    val allStyles: List<Style> get() = Style.ALL + userStyles
+    fun styleById(id: String?) = allStyles.firstOrNull { it.id == id }
+
+    private fun loadUserStyles() {
+        userStyles.clear()
+        try {
+            val arr = org.json.JSONArray(prefs().getString("user_styles", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val v = o.getJSONObject("values")
+                userStyles += Style(o.getString("id"), o.getString("name"), "Preset tuo", v.keys().asSequence().associate { it.toInt() to v.getDouble(it).toFloat() })
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun saveUserStyles() {
+        val arr = org.json.JSONArray()
+        userStyles.forEach { st ->
+            val v = org.json.JSONObject(); st.values.forEach { (k, x) -> v.put(k.toString(), x.toDouble()) }
+            arr.put(org.json.JSONObject().put("id", st.id).put("name", st.name).put("values", v))
+        }
+        prefs().edit().putString("user_styles", arr.toString()).apply()
+    }
+
+    /** Salva le regolazioni attuali degli effetti come preset con un nome. */
+    fun saveUserStyle(name: String) {
+        val st = Style("user${System.currentTimeMillis()}", name.ifBlank { "Mio preset ${userStyles.size + 1}" }, "Preset tuo",
+            Param.FX.associateWith { params[it] })
+        userStyles += st; saveUserStyles()
+        styleId = st.id; prefs().edit().putString("style", st.id).apply()
+        toast("Preset «${st.name}» salvato")
+    }
+
+    fun deleteUserStyle(st: Style) {
+        userStyles.removeAll { it.id == st.id }; saveUserStyles()
+        if (styleId == st.id) styleId = null
     }
 
     fun applyStyle(st: Style) {
@@ -393,10 +451,11 @@ object Studio {
         val file = File(lib.takesDir, "$id.wav")
         val dryFile = File(lib.takesDir, "${id}_dry.wav")
         val recParams = params.toList()
-        val punch = punchTarget
+        val layerOf = layerParent
+        val punch = if (layerOf != null) null else punchTarget
         if (beat != null && beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames - rate) NativeEngine.seekBeat(0)
         NativeEngine.startRecording()
-        if (beat != null) NativeEngine.setBeatPlaying(true)
+        if (beat != null || layerOf != null) NativeEngine.setBeatPlaying(true)
         recording = true
         recFrames = 0
         val beatAtStart = beat
@@ -421,8 +480,10 @@ object Studio {
             }
             val take = Take(
                 id = id,
-                name = "${beatAtStart?.title ?: "A cappella"} – take ${lib.takes().size + 1}",
-                beatId = beatAtStart?.id,
+                name = if (layerOf != null) "${layerOf.name} – voce ${lib.takes().count { it.parentId == layerOf.id } + 2}"
+                    else "${beatAtStart?.title ?: "A cappella"} – take ${lib.takes().count { it.parentId == null } + 1}",
+                beatId = layerOf?.beatId ?: beatAtStart?.id,
+                parentId = layerOf?.id,
                 rate = rate,
                 beatStart = NativeEngine.recordStartBeatPosition(),
                 latency = NativeEngine.latencyFrames() + latencyOffsetMs * rate / 1000,
@@ -431,7 +492,7 @@ object Studio {
                 voiceGain = 1f,
                 chainLatency = chainLat,
                 recParams = recParams,
-                fxName = Style.byId(styleAtStart)?.name,
+                fxName = styleById(styleAtStart)?.name,
             )
             if (punch != null) {
                 val off = Punch.offset(punch.beatStart, punch.latency, take.beatStart, take.latency)
@@ -462,9 +523,33 @@ object Studio {
         NativeEngine.stopRecording()
         NativeEngine.setBeatPlaying(false)
         recording = false
+        if (layerParent != null) { layerParent = null; NativeEngine.clearBed() }
     }
 
     // --- import ---
+
+    /** Importa una voce già registrata (a cappella) e la passa negli effetti, come una take. */
+    fun importVocal(uri: Uri) = background("Importo la voce…") {
+        val rate = if (engineRate > 0) engineRate else 48000
+        val tmp = File(app.cacheDir, "vocal-import")
+        app.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: error("File non leggibile")
+        var name = "Voce importata"
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) name = c.getString(0)?.substringBeforeLast('.') ?: name }
+        val pcm = PcmCodec.decode(tmp, rate) { progress(it) }
+        tmp.delete()
+        val dry = FloatArray(pcm.data.size / 2) { i -> (pcm.data[2 * i] + pcm.data[2 * i + 1]) / 65536f }
+        val p = params.toFloatArray()
+        val wet = NativeEngine.processOffline(dry, p, rate, rate)
+        val id = lib.newId()
+        val t = Take(
+            id = id, name = name, beatId = beat?.id, rate = rate, beatStart = 0, latency = 0,
+            frames = dry.size.toLong(), beatGain = params[Param.BEAT_GAIN], recParams = p.toList(), fxName = styleById(styleId)?.name,
+        )
+        WavWriter(lib.takeFile(t), rate).use { it.write(wet, minOf(wet.size, dry.size)) }
+        WavWriter(lib.takeDryFile(t), rate).use { it.write(dry, dry.size) }
+        lib.saveTake(t)
+        main.post { refresh(); toast("Voce importata: premi Play per sentirla con la base"); review(t, autoplay = false) }
+    }
 
     fun importFile(uri: Uri) = background("Importo il file…") {
         val id = lib.newId()
@@ -580,6 +665,7 @@ object Studio {
                 val useDry = dry.exists() && takeParams(t) != null
                 val data = WavWriter.readMono(if (useDry) dry else lib.takeFile(t))
                 val start = t.beatStart - if (useDry) t.latency else t.latency + t.chainLatency
+                val bed = sumVoices(groupOf(t).filter { it.id != t.id })  // gli altri layer suonano insieme
                 val t0 = System.currentTimeMillis()
                 while (beatLoading != null && System.currentTimeMillis() - t0 < 60_000) Thread.sleep(40)
                 main.post {
@@ -587,13 +673,14 @@ object Studio {
                     if (recording) return@post
                     if (useDry) {
                         takeParams(t)!!.forEachIndexed { i, v -> if (i in Param.FX || i == Param.KEY || i == Param.MODE) setParam(i, v, manual = false) }
-                        styleId = Style.ALL.firstOrNull { it.name == t.fxName }?.id
+                        styleId = allStyles.firstOrNull { it.name == t.fxName }?.id
                     }
                     NativeEngine.setReviewGain(t.voiceGain)
                     NativeEngine.loadVocal(data, start, wet = !useDry)
+                    if (bed != null) NativeEngine.loadBed(bed.first, bed.second) else NativeEngine.clearBed()
                     reviewTake = t
-                    reviewStart = maxOf(0L, start)
-                    reviewEnd = maxOf(beatFrames, start + data.size)
+                    reviewStart = maxOf(0L, minOf(start, bed?.second ?: start))
+                    reviewEnd = maxOf(beatFrames, start + data.size, bed?.let { it.second + it.first.size } ?: 0L)
                     NativeEngine.seekBeat(reviewStart)
                     beatPos = reviewStart
                     if (autoplay) NativeEngine.setBeatPlaying(true)
@@ -609,13 +696,40 @@ object Studio {
         val t = reviewTake ?: return
         NativeEngine.setBeatPlaying(false)
         NativeEngine.clearVocal()
+        NativeEngine.clearBed()
         reviewTake = null
         val now = params.toList()
         val before = takeParams(t)
         if (before != null && lib.takeDryFile(t).exists() && Param.FX.any { before.getOrNull(it) != now[it] } ||
             before != null && (before.getOrNull(Param.KEY) != now[Param.KEY] || before.getOrNull(Param.MODE) != now[Param.MODE])) {
-            val name = Style.byId(styleId)?.name ?: "Personalizzato"
+            val name = styleById(styleId)?.name ?: "Personalizzato"
             lib.takes().firstOrNull { it.id == t.id }?.let { cur -> updateTake(cur.copy(fx = now, fxName = name)) }
+        }
+    }
+
+    /** Layer in registrazione: la nuova voce va sopra questa take (le altre voci si sentono in cuffia/cassa). */
+    var layerParent by mutableStateOf<Take?>(null)
+        private set
+    const val MAX_LAYERS = 8
+
+    /** Come i layer di Voloco: registri un'altra voce (doppia, adlib, armonia) sopra la take in riascolto. */
+    fun startLayer() {
+        val base = reviewTake ?: return
+        val root = rootOf(base)
+        val group = groupOf(base)
+        if (group.size >= MAX_LAYERS) { toast("Massimo $MAX_LAYERS voci per canzone"); return }
+        exitReview()
+        reviewLoading = true
+        thread(name = "layer-bed") {
+            val bed = try { sumVoices(groupOf(root)) } catch (e: Exception) { null }
+            main.post {
+                reviewLoading = false
+                if (bed == null) { toast("Non riesco a preparare le voci"); return@post }
+                NativeEngine.loadBed(bed.first, bed.second)
+                NativeEngine.seekBeat(maxOf(0L, bed.second)); beatPos = maxOf(0L, bed.second)
+                layerParent = root
+                startRecording()
+            }
         }
     }
 
@@ -636,17 +750,24 @@ object Studio {
         stopPreview()
         if (NativeEngine.isBeatPlaying()) NativeEngine.setBeatPlaying(false)
         Music.pause()
-        val mp = MediaPlayer()
-        try {
-            if (file != null) mp.setDataSource(file.absolutePath) else mp.setDataSource(url)
-            mp.setOnCompletionListener { stopPreview() }
-            mp.setOnPreparedListener { it.start() }
-            mp.prepareAsync()
-            player = mp
-            previewing = id
-        } catch (e: Exception) {
-            mp.release(); toast("Non riesco a riprodurre: ${e.message}")
-        }
+        // ExoPlayer (non MediaPlayer): gli stream di YouTube vogliono lo user-agent giusto e richieste a pezzi
+        val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent(Http.UA).setAllowCrossProtocolRedirects(true)
+        val mp = androidx.media3.exoplayer.ExoPlayer.Builder(app)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(app, http)))
+            .build()
+        mp.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED && player === mp) stopPreview() }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (player === mp) { stopPreview(); toast("Anteprima non disponibile: ${error.errorCodeName}") }
+            }
+        })
+        val uri = if (file != null) android.net.Uri.fromFile(file) else android.net.Uri.parse(url)
+        mp.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+        mp.prepare()
+        mp.play()
+        player = mp
+        previewing = id
     }
 
     fun stopPreview() {
@@ -655,18 +776,44 @@ object Studio {
         previewing = null
     }
 
-    private fun render(t: Take): Mixer.Stereo {
+    /** Voce con effetti di una take e frame della base in cui suona il suo primo campione. */
+    private fun voiceOf(t: Take): Pair<FloatArray, Long> {
         val dry = lib.takeDryFile(t)
         val fx = t.fx
         // effetti cambiati dopo: si rielabora la voce pulita (il ritardo dell'autotune è già tolto)
-        val (vocal, shift) = if (fx != null && dry.exists()) {
-            NativeEngine.processOffline(WavWriter.readMono(dry), fx.toFloatArray(), t.rate, t.rate) to t.latency
+        return if (fx != null && dry.exists()) {
+            NativeEngine.processOffline(WavWriter.readMono(dry), fx.toFloatArray(), t.rate, t.rate) to t.beatStart - t.latency
         } else {
-            WavWriter.readMono(lib.takeFile(t)) to t.latency + t.chainLatency
+            WavWriter.readMono(lib.takeFile(t)) to t.beatStart - t.latency - t.chainLatency
         }
-        val b = lib.beat(t.beatId)
-        val pcm = b?.let { runCatching { beatPcm(it, t.rate) }.getOrNull() }
-        return Mixer.mix(vocal, pcm, t.beatStart, shift, t.beatGain, t.voiceGain, t.rate * 3 / 2)
+    }
+
+    /** Somma di più voci (ognuna col suo volume) in un'unica traccia; null se non ce ne sono. */
+    private fun sumVoices(list: List<Take>): Pair<FloatArray, Long>? {
+        if (list.isEmpty()) return null
+        val parts = list.map { voiceOf(it) to it.voiceGain }
+        val start = parts.minOf { it.first.second }
+        val end = parts.maxOf { it.first.second + it.first.first.size }
+        val out = FloatArray((end - start).toInt())
+        parts.forEach { (v, g) -> val off = (v.second - start).toInt(); v.first.forEachIndexed { i, x -> out[off + i] += x * g } }
+        return out to start
+    }
+
+    fun rootOf(t: Take): Take = t.parentId?.let { id -> takes.firstOrNull { it.id == id } ?: lib.takes().firstOrNull { it.id == id } } ?: t
+    /** La take principale con tutti i suoi layer. */
+    fun groupOf(t: Take): List<Take> { val r = rootOf(t); return listOf(r) + lib.takes().filter { it.parentId == r.id }.sortedBy { it.createdAt } }
+    fun layersOf(t: Take): List<Take> = takes.filter { it.parentId == t.id }.sortedBy { it.createdAt }
+
+    private fun render(t: Take): Mixer.Stereo {
+        val root = rootOf(t)
+        val group = groupOf(t)
+        // tutte le voci (take + layer) insieme; il volume di ognuna è già dentro
+        val (vocal, start) = sumVoices(group)!!
+        val b = lib.beat(root.beatId)
+        val pcm = b?.let { runCatching { beatPcm(it, root.rate) }.getOrNull() }
+        val beatStart = maxOf(0L, start)
+        val skip = (beatStart - start).toInt()  // voce prima dell'inizio della base (latenza): si salta
+        return Mixer.mix(vocal, pcm, beatStart, skip, root.beatGain, 1f, root.rate * 3 / 2)
     }
 
     fun canRestyle(t: Take) = t.recParams != null && lib.takeDryFile(t).exists()

@@ -22,6 +22,9 @@ object NativeEngine {
     /** Riascolto: voce della take che suona con la base; [wet]=false = voce pulita che ripassa negli effetti in diretta. */
     external fun loadVocal(data: FloatArray, startFrame: Long, wet: Boolean)
     external fun clearVocal()
+    /** Layer già registrati che suonano con la base (anche mentre registri una nuova voce). */
+    external fun loadBed(data: FloatArray, startFrame: Long)
+    external fun clearBed()
     external fun setReviewGain(g: Float)
     /** L'anti-fischio è intervenuto dall'ultima chiamata. */
     external fun takeFeedback(): Boolean

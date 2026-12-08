@@ -141,10 +141,13 @@ public:
         // Riascolto (come Voloco): la voce registrata (pulita) ripassa negli effetti in diretta insieme alla base,
         // così si cambia stile mentre si ascolta, senza fare il mix.
         const int review = locked && !rec ? review_.load() : 0;  // 0 no, 1 voce pulita negli effetti, 2 voce già con effetti
-        const bool beatOk = locked && beatPlaying_.load() && (!beat_.empty() || review);
+        const bool hasBed = !bed_.empty();
+        const bool beatOk = locked && beatPlaying_.load() && (!beat_.empty() || review || hasBed);
         int64_t pos = beatPos_.load();
         const int64_t beatFrames = int64_t(beat_.size() / 2);
-        const int64_t frames = review ? std::max(beatFrames, vocalStart_ + int64_t(vocal_.size()) + rate_ / 2) : beatFrames;
+        int64_t frames = review ? std::max(beatFrames, vocalStart_ + int64_t(vocal_.size()) + rate_ / 2) : beatFrames;
+        // layer a cappella: si registra finché vuoi; con la base ci si ferma alla sua fine come sempre
+        if (hasBed) frames = std::max(frames, bedStart_ + int64_t(bed_.size()) + (rec && beat_.empty() ? int64_t(rate_) * 600 : rate_ / 2));
         const int64_t chainLat = review == 1 ? chainLatency_.load() : 0;
         // in altoparlante la voce in cassa si abbassa un po' (meno rischio di fischio)
         const float liveGain = monitor && !review ? voiceGain * (speaker_.load() ? 0.7f : 1.f) * fbGain_ : 0.f;
@@ -164,14 +167,18 @@ public:
             float voice = review == 2 ? src : chain_.process(src);
             if (i == 0) chainLatency_.store(chain_.latency());
             if (rec) { ring_.push(voice); dryRing_.push(mic); }
-            float b = 0;
+            float b = 0, bedv = 0;
             if (beatOk && pos < frames) {
                 if (pos < beatFrames) b = (beat_[size_t(pos) * 2] + beat_[size_t(pos) * 2 + 1]) * (0.5f / 32768.f);  // somma mono
+                if (hasBed) {  // le altre voci già registrate (layer): si sentono mentre registri o riascolti
+                    const int64_t k = pos - bedStart_;
+                    if (k >= 0 && k < int64_t(bed_.size())) bedv = bed_[size_t(k)];
+                }
                 ++pos;
             }
             const float v = review ? (beatOk ? voice * reviewGain_ : 0.f) : voice * liveGain;
             voicePeak = std::max(voicePeak, std::fabs(v));
-            float y = b * beatGain + v;
+            float y = b * beatGain + v + bedv;
             y = y > 1.f || y < -1.f ? std::tanh(y) : y;  // limitatore morbido: niente distorsione digitale dura
             for (int c = 0; c < outChannels_; ++c) out[i * outChannels_ + c] = y;
         }
@@ -266,6 +273,16 @@ public:
         review_.store(0);
         vocal_.clear(); vocal_.shrink_to_fit();
     }
+    /** Voci già registrate (layer, con effetti) che suonano insieme alla base. */
+    void loadBed(const float* data, size_t n, int64_t start) {
+        std::lock_guard<std::mutex> g(beatLock_);
+        bed_.assign(data, data + n);
+        bedStart_ = start;
+    }
+    void clearBed() {
+        std::lock_guard<std::mutex> g(beatLock_);
+        bed_.clear(); bed_.shrink_to_fit();
+    }
     void setReviewGain(float g) { reviewGain_ = g; }
     bool takeFeedback() { return feedback_.exchange(false); }
     void setBeatPlaying(bool on) { if (on) beatEnded_.store(false); beatPlaying_.store(on); }
@@ -335,6 +352,8 @@ private:
     std::mutex beatLock_;
     std::vector<int16_t> beat_;  // stereo interleaved, già al sample rate del motore
     std::vector<float> vocal_;   // voce del riascolto
+    std::vector<float> bed_;     // layer già registrati
+    int64_t bedStart_ = 0;
     int64_t vocalStart_ = 0;     // frame della base in cui suona il campione 0 della voce
     std::atomic<int> review_{0};
     float reviewGain_ = 1.f;
@@ -379,6 +398,13 @@ FN(void, loadVocal)(JNIEnv* env, jobject, jfloatArray data, jlong start, jboolea
     env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
 }
 FN(void, clearVocal)(JNIEnv*, jobject) { engine().clearVocal(); }
+FN(void, loadBed)(JNIEnv* env, jobject, jfloatArray data, jlong start) {
+    jsize n = env->GetArrayLength(data);
+    jfloat* p = env->GetFloatArrayElements(data, nullptr);
+    engine().loadBed(p, size_t(n), start);
+    env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
+}
+FN(void, clearBed)(JNIEnv*, jobject) { engine().clearBed(); }
 FN(void, setReviewGain)(JNIEnv*, jobject, jfloat g) { engine().setReviewGain(g); }
 FN(jboolean, takeFeedback)(JNIEnv*, jobject) { return engine().takeFeedback(); }
 FN(void, setBeatPlaying)(JNIEnv*, jobject, jboolean on) { engine().setBeatPlaying(on); }

@@ -150,21 +150,39 @@ class AppFlowTest {
         log("riascolto: la base avanza ${NativeEngine.beatPosition() - p1} frame/s, livello voce ${Studio.level}")
         shot("riascolto")
         find(By.text("Trap melodico")).click(); Thread.sleep(1500); shot("riascolto_stile")
+        log("stile in riascolto: ${Studio.styleId}")
+
+        // --- layer (seconda voce sopra la take, come Voloco) ---
+        find(By.desc("Aggiungi voce")).click()
+        val t7 = System.currentTimeMillis()
+        while (!Studio.recording && System.currentTimeMillis() - t7 < 20_000) Thread.sleep(200)
+        Thread.sleep(3000); shot("layer_in_registrazione")
+        inst.runOnMainSync { Studio.stopRecording() }
+        val t8 = System.currentTimeMillis()
+        while (Studio.takes.none { it.parentId != null } && System.currentTimeMillis() - t8 < 20_000) Thread.sleep(200)
+        assertTrue("layer salvato", Studio.takes.any { it.parentId != null })
+        log("layer: ${Studio.takes.first { it.parentId != null }.name}")
+        val t9 = System.currentTimeMillis()
+        while (Studio.reviewTake == null && System.currentTimeMillis() - t9 < 20_000) Thread.sleep(200)
+        shot("layer_riascolto")
         find(By.desc("Chiudi riascolto")).click(); Thread.sleep(800)
-        log("stile salvato sulla take: ${Studio.takes[0].fxName}")
+        log("stile salvato sulla take: ${Studio.takes.first { it.parentId == null }.fxName}")
 
         // --- registra sopra (punch-in): si torna a 2 s e si registra 2 s ---
         inst.runOnMainSync { Studio.seek(2.0f * Studio.engineRate / Studio.beatFrames) }
         Thread.sleep(700); shot("punch_pronto")
         log("punch-in pronto: ${Studio.punchTarget?.name}  altoparlante=${Studio.speakerMode}")
         if (Studio.punchTarget != null) {
-            val before = take.frames
+            val count = Studio.takes.size
+            val target = Studio.punchTarget!!
+            val before = target.frames
             find(By.desc("Registra")).click(); Thread.sleep(2500)
             inst.runOnMainSync { Studio.stopRecording() }
             val t3 = System.currentTimeMillis()
-            while (Studio.takes[0].frames == before && System.currentTimeMillis() - t3 < 15_000) Thread.sleep(200)
-            assertEquals("punch-in: nessuna take nuova", 1, Studio.takes.size)
-            log("punch-in: frame ${before} -> ${Studio.takes[0].frames}")
+            while (Studio.recording && System.currentTimeMillis() - t3 < 15_000) Thread.sleep(200)
+            Thread.sleep(3000)
+            assertEquals("punch-in: nessuna take nuova", count, Studio.takes.size)
+            log("punch-in su ${target.name}: frame $before -> ${Studio.takes.first { it.id == target.id }.frames}")
         }
 
         // --- pannello avanzato dello Studio ---
@@ -174,6 +192,7 @@ class AppFlowTest {
         closeSheet()
 
         // --- registrazioni: cambio stile ed export ---
+        inst.runOnMainSync { Studio.exitReview() }
         find(By.text("Canzoni")).click(); find(By.textContains("take 1")).click()
         Thread.sleep(600); shot("dettaglio_take")
         scrollTap("Trap melodico")

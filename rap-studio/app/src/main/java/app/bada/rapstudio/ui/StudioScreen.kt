@@ -103,7 +103,11 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                     else -> Visualizer()
                 }
             }
-            if (s.reviewTake != null || s.reviewLoading) ReviewBar() else PunchChip()
+            when {
+                s.recording && s.layerParent != null -> LayerChip()
+                s.reviewTake != null || s.reviewLoading -> ReviewBar()
+                else -> PunchChip()
+            }
             QuickToggles()
             PresetCarousel()
             BottomControls(onLyrics = { sheet = 2 }, onFx = { sheet = 1 })
@@ -125,6 +129,7 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                 if (sheet == 1) {
                     MicRow()
                     QuickControls()
+                    UserPresets()
                     Section("Avanzate: autotune") { AutotuneControls() }
                     Section("Avanzate: voce ed EQ") { VoiceControls() }
                     Section("Avanzate: effetti") { EffectControls() }
@@ -260,7 +265,7 @@ private fun PresetCarousel() {
         horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp),
         verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
     ) {
-        items(Style.ALL) { st ->
+        items(s.allStyles) { st ->
             val sel = s.styleId == st.id
             val size by animateDpAsState(if (sel) 70.dp else 56.dp, label = "preset")
             Column(Modifier.width(78.dp).clickable { s.applyStyle(st) }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -294,7 +299,7 @@ private fun ReviewBar() {
         Column(Modifier.weight(1f)) {
             Text(if (t == null) "Preparo il riascolto…" else "Riascolto", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(t?.name ?: "", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (t != null) Text("Tocca uno stile qui sotto: lo senti subito sulla tua voce", fontSize = 11.sp, color = Accent)
+            if (t != null) Text("Tocca uno stile: lo senti subito. Il tasto a strati aggiunge un'altra voce (doppia, adlib).", fontSize = 11.sp, color = Accent)
         }
         if (t != null) {
             IconButton(onClick = { s.restartReview() }, modifier = Modifier.semantics { contentDescription = "Da capo" }) {
@@ -303,10 +308,56 @@ private fun ReviewBar() {
             IconButton(onClick = { s.togglePlay() }, modifier = Modifier.semantics { contentDescription = if (s.playing) "Pausa riascolto" else "Riascolta" }) {
                 Ico(if (s.playing) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, null, 34.dp, tint = Color.White)
             }
+            IconButton(onClick = { s.startLayer() }, modifier = Modifier.semantics { contentDescription = "Aggiungi voce" }) {
+                Ico(Icons.Rounded.Layers, null, 24.dp, tint = Color.White)
+            }
             IconButton(onClick = { s.exitReview() }, modifier = Modifier.semantics { contentDescription = "Chiudi riascolto" }) {
                 Ico(Icons.Rounded.Close, null, 20.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else CircularProgressIndicator(Modifier.size(22.dp).padding(end = 8.dp), strokeWidth = 2.dp)
+    }
+}
+
+/** Mentre si registra un layer: le altre voci suonano insieme alla base. */
+@Composable
+private fun LayerChip() {
+    val p = Studio.layerParent ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clip(RoundedCornerShape(50))
+            .background(Hot.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Ico(Icons.Rounded.Layers, null, 18.dp, tint = Hot)
+        Spacer(Modifier.width(8.dp))
+        Text("Nuova voce sopra «${p.name}»", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Salva le regolazioni come preset tuo; quelli salvati si possono eliminare. */
+@Composable
+private fun UserPresets() {
+    val s = Studio
+    var naming by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("I tuoi preset", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = { naming = true }) { Ico(Icons.Rounded.BookmarkAdd, null, 18.dp); Spacer(Modifier.width(6.dp)); Text("Salva questo suono") }
+    }
+    s.userStyles.forEach { st ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(st.name, Modifier.weight(1f).clickable { s.applyStyle(st) }.padding(vertical = 6.dp),
+                fontWeight = if (s.styleId == st.id) FontWeight.Bold else FontWeight.Normal)
+            IconButton(onClick = { s.deleteUserStyle(st) }) { Ico(Icons.Rounded.DeleteOutline, "Elimina ${st.name}", 20.dp) }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Nome del preset") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Es. Mia voce trap") }) },
+            confirmButton = { TextButton(onClick = { s.saveUserStyle(name); naming = false }) { Text("Salva") } },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Annulla") } },
+        )
     }
 }
 
@@ -381,7 +432,11 @@ private fun BottomControls(onLyrics: () -> Unit, onFx: () -> Unit) {
                 else Box(Modifier.size(66.dp).clip(CircleShape).background(Hot))
             }
             Text(
-                if (s.recording) "REC  " + formatTime(s.recFrames.toDouble() / rate) else "Pronto a registrare",
+                when {
+                    s.recording -> "REC  " + formatTime(s.recFrames.toDouble() / rate)
+                    s.punchTarget != null && !s.punchOff -> "Registri sopra da " + formatTime(s.beatPos.toDouble() / rate)
+                    else -> "Pronto a registrare"
+                },
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 color = if (s.recording) Hot else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
@@ -410,6 +465,14 @@ private fun MicRow() {
         Text(if (s.outputName.isNotBlank()) "Uscita: ${s.outputName} (mono)" else "",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
         OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("Regola mic") }
+    }
+    if (s.speakerMode) Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Cancellazione eco", fontSize = 14.sp)
+            Text("Toglie dalla registrazione la base che esce dalla cassa. Se la voce ti sembra \"tagliata\", spegnila.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = s.echoCancel, onCheckedChange = { s.setEchoCancelOn(it) })
     }
     if (s.speakerMode) Text(
         "Microfono del telefono: Android toglie l'eco e se la voce in cassa inizia a fischiare si abbassa da sola. " +
@@ -534,7 +597,7 @@ private fun StylePicker() {
         Text("Stile voce", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 8.dp)) {
-            items(Style.ALL) { st ->
+            items(s.allStyles) { st ->
                 val selected = s.styleId == st.id
                 Card(
                     Modifier.width(150.dp).clickable { s.applyStyle(st) },

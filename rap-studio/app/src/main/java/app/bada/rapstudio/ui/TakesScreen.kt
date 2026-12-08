@@ -1,5 +1,8 @@
 package app.bada.rapstudio.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.*
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -49,15 +52,26 @@ fun TakesScreen(launch: (Intent) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     var rename by remember { mutableStateOf<Take?>(null) }
     var delete by remember { mutableStateOf<Take?>(null) }
-    if (s.takes.isEmpty()) {
+    // voce già registrata altrove (a cappella): passa negli effetti come una take
+    val pickVocal = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) s.importVocal(uri)
+    }
+    val roots = s.takes.filter { it.parentId == null }
+    if (roots.isEmpty()) {
         Column(Modifier.padding(24.dp)) {
             Text("Nessuna registrazione.", style = MaterialTheme.typography.titleMedium)
             Text("Premi il pulsante rosso nello Studio per registrare sopra la base.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { pickVocal.launch("audio/*") }, modifier = Modifier.padding(top = 12.dp)) { Text("Importa una voce registrata") }
         }
         return
     }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(s.takes, key = { it.id }) { t ->
+        item {
+            OutlinedButton(onClick = { pickVocal.launch("audio/*") }) {
+                Ico(androidx.compose.material.icons.Icons.Rounded.FileUpload, null, 18.dp); Spacer(Modifier.width(6.dp)); Text("Importa una voce registrata")
+            }
+        }
+        items(roots, key = { it.id }) { t ->
             val expanded = open == t.id
             Card(
                 Modifier.fillMaxWidth().clickable { open = if (expanded) null else t.id },
@@ -68,7 +82,7 @@ fun TakesScreen(launch: (Intent) -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(t.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                formatTime(t.seconds) + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(t.createdAt)),
+                                formatTime(t.seconds) + s.layersOf(t).size.let { if (it > 0) " · ${it + 1} voci" else "" } + " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(t.createdAt)),
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -145,6 +159,7 @@ private fun TakeDetail(t: Take, launch: (Intent) -> Unit, onRename: () -> Unit, 
             }
         }
         if (s.canRestyle(t)) RestylePanel(t)
+        LayersPanel(t)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
             Button(onClick = { s.exportAndShare(t, launch) }) { Text("Esporta e condividi") }
             OutlinedButton(onClick = onRename) { Text("Rinomina") }
@@ -153,6 +168,29 @@ private fun TakeDetail(t: Take, launch: (Intent) -> Unit, onRename: () -> Unit, 
         if (beat != null && !beat.source.verified) {
             Text("La base non ha una licenza verificata: va bene per te e per gli amici, per pubblicare serve la licenza del produttore.",
                 fontSize = 12.sp, color = Warn)
+        }
+    }
+}
+
+/** Layer: le altre voci registrate sopra questa take (doppie, adlib, armonie). */
+@Composable
+private fun LayersPanel(t: Take) {
+    val s = Studio
+    val layers = s.layersOf(t)
+    Text(if (layers.isEmpty()) "Una voce. Per aggiungere doppie o adlib: Play, poi \"Aggiungi voce\" nello Studio."
+        else "Voci sopra questa take: ${layers.size}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+    layers.forEach { l ->
+        var gain by remember(l.id) { mutableStateOf(l.voiceGain) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (s.reviewTake?.id == l.id) s.togglePlay() else s.review(l) }) {
+                Ico(if (s.reviewTake?.id == l.id && s.playing) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                    "Ascolta ${l.name}", 22.dp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(l.name.substringAfterLast(" – "), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Slider(gain, { gain = it }, valueRange = 0f..2f, onValueChangeFinished = { s.updateTake(l.copy(voiceGain = gain)) }, modifier = Modifier.height(28.dp))
+            }
+            IconButton(onClick = { s.deleteTake(l) }) { Ico(androidx.compose.material.icons.Icons.Rounded.DeleteOutline, "Elimina ${l.name}", 20.dp) }
         }
     }
 }
@@ -166,7 +204,7 @@ private fun RestylePanel(t: Take) {
         fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
         item { FilterChip(selected = t.fx == null, onClick = { s.restyleTake(t, null) }, label = { Text("Originale") }) }
-        items(Style.ALL) { st ->
+        items(s.allStyles) { st ->
             FilterChip(selected = t.fx != null && t.fxName == st.name, onClick = { s.restyleTake(t, st) }, label = { Text(st.name) }, leadingIcon = { Ico(AppIcons.voiceStyle(st.id), null, 18.dp) })
         }
     }

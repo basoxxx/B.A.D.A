@@ -91,13 +91,14 @@ data class Take(
     val recParams: List<Float>? = null, // effetti usati mentre si registrava
     val fx: List<Float>? = null,      // effetti scelti dopo (si rielabora la voce pulita); null = come registrato
     val fxName: String? = null,
+    val parentId: String? = null,     // layer: voce aggiunta sopra un'altra take (doppia, adlib, armonia)
 ) {
     val seconds: Double get() = frames.toDouble() / rate
 
     fun toJson() = JSONObject().put("id", id).put("name", name).put("beatId", beatId ?: "").put("rate", rate)
         .put("beatStart", beatStart).put("latency", latency).put("frames", frames)
         .put("beatGain", beatGain.toDouble()).put("voiceGain", voiceGain.toDouble()).put("createdAt", createdAt)
-        .put("chainLatency", chainLatency).put("fxName", fxName ?: "")
+        .put("chainLatency", chainLatency).put("fxName", fxName ?: "").put("parentId", parentId ?: "")
         .apply {
             recParams?.let { put("recParams", JSONArray(it.map(Float::toDouble))) }
             fx?.let { put("fx", JSONArray(it.map(Float::toDouble))) }
@@ -111,6 +112,7 @@ data class Take(
             voiceGain = o.optDouble("voiceGain", 1.0).toFloat(), createdAt = o.optLong("createdAt"),
             chainLatency = o.optInt("chainLatency", 0), recParams = floats(o.optJSONArray("recParams")),
             fx = floats(o.optJSONArray("fx")), fxName = o.optString("fxName").ifBlank { null },
+            parentId = o.optString("parentId").ifBlank { null },
         )
 
         private fun floats(a: JSONArray?): List<Float>? = a?.let { arr -> (0 until arr.length()).map { arr.getDouble(it).toFloat() } }
@@ -146,9 +148,10 @@ class Library(ctx: Context) {
     }
 
     @Synchronized fun deleteTake(t: Take) {
-        takeFile(t).delete()
-        takeDryFile(t).delete()
-        write(takesIndex, takes().filter { it.id != t.id }) { it.toJson() }
+        val gone = takes().filter { it.id == t.id || it.parentId == t.id }  // con la take se ne vanno i suoi layer
+        gone.forEach { takeFile(it).delete(); takeDryFile(it).delete() }
+        val ids = gone.map { it.id }.toSet()
+        write(takesIndex, takes().filter { it.id !in ids }) { it.toJson() }
     }
 
     private fun read(f: File): List<JSONObject> {
