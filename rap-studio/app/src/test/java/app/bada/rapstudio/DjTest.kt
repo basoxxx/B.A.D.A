@@ -23,3 +23,11 @@ class DjTest {
         assertTrue(Dj.line(t, Dj.Why.FAVORITE, null, 10, 1).contains("Neon"))
     }
 }
+
+class DjVoiceTest {
+    @Test fun prefersMaleNaturalVoice() {
+        val names = listOf("it-it-x-itb-local", "it-it-x-itc-network", "it-it-x-iee-network", "it-it-x-itd-local")
+        val best = names.maxByOrNull { app.bada.rapstudio.music.Dj.voiceScore(it, 400, it.endsWith("network")) }
+        org.junit.Assert.assertEquals("it-it-x-itc-network", best)
+    }
+}

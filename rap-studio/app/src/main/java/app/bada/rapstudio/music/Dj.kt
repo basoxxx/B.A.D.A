@@ -164,12 +164,20 @@ object Dj {
         tts = TextToSpeech(app) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (!ttsReady) return@TextToSpeech
-            tts?.language = Locale.ITALIAN
+            val lang = tts?.setLanguage(Locale.ITALIAN) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                ttsReady = false
+                main.post { Studio.toast("Per la voce del DJ installa la voce italiana (Impostazioni > Sintesi vocale)") }
+                return@TextToSpeech
+            }
+            chooseVoice()
             tts?.setAudioAttributes(
                 android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
             )
-            tts?.setSpeechRate(1.05f)
+            // tono un po' più basso e calmo: voce da radio, non da pubblicità
+            tts?.setPitch(0.9f)
+            tts?.setSpeechRate(1.0f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { main.post { Music.duck(true) } }
                 override fun onDone(id: String?) { main.post { Music.duck(false) } }
@@ -177,6 +185,54 @@ object Dj {
             })
             if (lastLine.isNotBlank() && active) say(lastLine)  // la prima frase era arrivata prima che la voce fosse pronta
         }
+    }
+
+    /** Voci italiane installate, la migliore (maschile, di qualità) per prima. */
+    private fun italianVoices(): List<android.speech.tts.Voice> {
+        val all = try { tts?.voices?.toList() } catch (e: Exception) { null } ?: return emptyList()
+        val online = Offline.online()
+        return all.filter { it.locale.language == "it" && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
+            .filter { online || !it.isNetworkConnectionRequired }
+            .sortedByDescending { voiceScore(it.name, it.quality, it.isNetworkConnectionRequired) }
+    }
+
+    /** Pura: punteggio di una voce dal nome (le voci Google italiane maschili sono "itc" e "itd"). */
+    fun voiceScore(name: String, quality: Int, network: Boolean): Int {
+        val n = name.lowercase()
+        var s = 0
+        if (MALE.any { it in n }) s += 20
+        if (FEMALE.any { it in n }) s -= 20
+        if (network) s += 3        // le voci online sono più naturali
+        if (quality >= 400) s += 2
+        return s
+    }
+    private val MALE = listOf("-itc-", "-itd-", "male", "#male", "uomo", "maschile")
+    private val FEMALE = listOf("-itb-", "-iee-", "female", "donna", "femminile")
+
+    var voiceLabel by mutableStateOf("")
+        private set
+
+    private fun chooseVoice() {
+        val list = italianVoices()
+        if (list.isEmpty()) return
+        val want = app.getSharedPreferences("music", Context.MODE_PRIVATE).getString("dj_voice_name", null)
+        val v = list.firstOrNull { it.name == want } ?: list.first()
+        tts?.voice = v
+        voiceLabel = "Voce ${list.indexOf(v) + 1} di ${list.size}"
+    }
+
+    /** Passa alla prossima voce italiana e la fa sentire. */
+    fun nextVoice() {
+        ensureTts()
+        if (!ttsReady) return
+        val list = italianVoices()
+        if (list.isEmpty()) { Studio.toast("Nessuna voce italiana installata"); return }
+        val cur = list.indexOfFirst { it.name == tts?.voice?.name }
+        val v = list[(cur + 1) % list.size]
+        tts?.voice = v
+        app.getSharedPreferences("music", Context.MODE_PRIVATE).edit().putString("dj_voice_name", v.name).apply()
+        voiceLabel = "Voce ${list.indexOf(v) + 1} di ${list.size}"
+        tts?.speak("Sono DJ Baso. Ti piace questa voce?", TextToSpeech.QUEUE_FLUSH, null, "dj")
     }
 
     private fun say(text: String) {

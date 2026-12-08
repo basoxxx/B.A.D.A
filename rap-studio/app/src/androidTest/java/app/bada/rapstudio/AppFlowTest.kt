@@ -242,7 +242,7 @@ class AppFlowTest {
 
         // --- MusicaLibera: playlist (la ricerca YouTube dipende dalla rete: solo nel resoconto) ---
         tap(By.text("Musica")); Thread.sleep(800); shot("musica")
-        tap(By.text("Libreria")); Thread.sleep(500)
+        tap(By.text("La tua libreria")); Thread.sleep(500)
         tap(By.text("Nuova playlist"))
         find(By.clazz("android.widget.EditText")).text = "Allenamento"
         tap(By.text("OK")); Thread.sleep(700); shot("playlist_nuova")
@@ -265,7 +265,13 @@ class AppFlowTest {
             Thread.sleep(1500); shot("in_riproduzione")
             inst.runOnMainSync { app.bada.rapstudio.music.Music.expanded = false; app.bada.rapstudio.music.Music.pause() }
         }
+        // cuore (Brani che ti piacciono) e scorciatoie della Home stile Spotify
+        inst.runOnMainSync {
+            app.bada.rapstudio.music.Playlists.toggleLike(app.bada.rapstudio.music.Music.Track("prova", "Brano di prova", "Artista"))
+        }
+        assertTrue("brano nei preferiti", app.bada.rapstudio.music.Playlists.liked.any { it.key == "prova" })
         tap(By.text("Home")); Thread.sleep(1200); shot("musica_home")
+        log("home: Brani che ti piacciono=${dev.findObject(By.text("Brani che ti piacciono")) != null} DJ=${dev.findObject(By.desc("DJ Baso")) != null}")
         log("TUTTO OK")
     }
 }

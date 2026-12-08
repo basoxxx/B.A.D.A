@@ -171,6 +171,8 @@ object Music {
     fun tick() {
         val p = player ?: return
         if (current != null) { positionMs = p.currentPosition.coerceAtLeast(0); if (p.duration > 0) durationMs = p.duration }
+        // ogni tanto si ricorda il punto del brano: riaprendo l'app si riparte da lì
+        if (playing && System.currentTimeMillis() - lastSave > 10_000) { lastSave = System.currentTimeMillis(); saveQueue() }
     }
 
     // --- riproduzione -----------------------------------------------------------------------
@@ -226,6 +228,7 @@ object Music {
     // --- coda ricordata tra un avvio e l'altro (come le app di musica: riapri e riprendi) ---
 
     private var resumeMs = 0L
+    private var lastSave = 0L
     private fun queueFile() = File(app.filesDir, "music-queue.json")
 
     fun saveQueue() {
