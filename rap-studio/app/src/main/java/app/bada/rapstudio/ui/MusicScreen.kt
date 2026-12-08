@@ -105,6 +105,9 @@ private fun dominant(b: android.graphics.Bitmap): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
+@Composable
+private fun GreenSwitch() = SwitchDefaults.colors(checkedTrackColor = Accent2, checkedThumbColor = Color.White, uncheckedTrackColor = Surface2)
+
 private fun greeting(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
     in 5..12 -> "Buongiorno"; in 13..17 -> "Buon pomeriggio"; else -> "Buonasera"
 }
@@ -261,7 +264,7 @@ private fun HomeSection(onUseAsBeat: (Music.Track) -> Unit) {
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(Playlists.all, key = { it.id }) { p ->
-                        Card(p.name, "${p.tracks.size} brani", p.tracks.firstOrNull { it.thumb != null }?.thumb) { MusicUi.openPlaylist = p.id }
+                        Card(p.name, "${p.tracks.size} brani", null, playlist = p) { MusicUi.openPlaylist = p.id }
                     }
                 }
             }
@@ -366,9 +369,9 @@ private fun TrackCarousel(list: List<Music.Track>, from: String) {
 }
 
 @Composable
-private fun Card(title: String, subtitle: String, thumb: String?, offline: Boolean = false, onClick: () -> Unit) {
+private fun Card(title: String, subtitle: String, thumb: String?, offline: Boolean = false, playlist: Playlists.Playlist? = null, onClick: () -> Unit) {
     Column(Modifier.width(148.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
-        Cover(thumb, 148.dp, 6.dp)
+        if (playlist != null) PlaylistCover(playlist, 148.dp, 6.dp) else Cover(thumb, 148.dp, 6.dp)
         Spacer(Modifier.height(6.dp))
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -930,7 +933,7 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
                             Text("DJ BASO IN ONDA", fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                             Text("Voce", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
                             Spacer(Modifier.width(6.dp))
-                            Switch(Dj.voiceOn, { Dj.setVoice(it) })
+                            Switch(Dj.voiceOn, { Dj.setVoice(it) }, colors = GreenSwitch())
                         }
                         if (Dj.lastLine.isNotBlank()) Text("\u201C${Dj.lastLine}\u201D", fontSize = 13.sp, color = Color.White.copy(alpha = 0.85f))
                         if (Dj.voiceOn) TextButton(onClick = { Dj.nextVoice() }) {
@@ -947,7 +950,7 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
                     }
                     Text("Riproduzione automatica", fontSize = 12.sp, color = Muted)
                     Spacer(Modifier.width(6.dp))
-                    Switch(Music.autoplay, { Music.autoplay = it })
+                    Switch(Music.autoplay, { Music.autoplay = it }, colors = GreenSwitch())
                 }
                 Row {
                     TextButton(onClick = { saveAs = true }) { Text("Salva come playlist", color = Color.White) }
