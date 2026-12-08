@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "dsp.h"
+#include "howl.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "RapStudio", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "RapStudio", __VA_ARGS__)
@@ -103,6 +104,7 @@ public:
         // riserva iniziale: due blocchi del più grande tra microfono e uscita; cresce se ci sono buchi
         target_ = 2 * std::max(inBurst_, output_->getFramesPerBurst());
         chain_.init(float(rate_));
+        howl_.init(float(rate_));
         // Buffer di uscita: si parte da 2 blocchi e il LatencyTuner lo allarga da solo se il telefono scricchiola.
         const int burst = output_->getFramesPerBurst();
         output_->setBufferSizeInFrames(burst * 2);
@@ -176,7 +178,8 @@ public:
                 }
                 ++pos;
             }
-            const float v = review ? (beatOk ? voice * reviewGain_ : 0.f) : voice * liveGain;
+            // in cassa la voce passa dall'anti-fischio (la registrazione no: resta pulita)
+            const float v = review ? (beatOk ? voice * reviewGain_ : 0.f) : liveGain > 0.f ? howl_.process(voice) * liveGain : 0.f;
             voicePeak = std::max(voicePeak, std::fabs(v));
             float y = b * beatGain + v + bedv;
             y = y > 1.f || y < -1.f ? std::tanh(y) : y;  // limitatore morbido: niente distorsione digitale dura
@@ -184,6 +187,8 @@ public:
         }
         // Anti-fischio: se la voce in cassa resta fortissima a lungo (ritorno microfono-cassa) si abbassa da sola.
         if (liveGain > 0.f) {
+            // fischio trovato e tolto: per sicurezza si abbassa un attimo anche la voce in cassa, poi risale
+            if (howl_.takeFound() > 0) { fbGain_ = std::max(0.35f, fbGain_ * 0.7f); feedback_.store(true); }
             if (voicePeak > 0.85f) { if (++hot_ > 12) { fbGain_ = std::max(0.25f, fbGain_ * 0.8f); hot_ = 0; feedback_.store(true); } }
             else { hot_ = 0; fbGain_ = std::min(1.f, fbGain_ * 1.0015f); }
         }
@@ -357,6 +362,7 @@ private:
     int64_t vocalStart_ = 0;     // frame della base in cui suona il campione 0 della voce
     std::atomic<int> review_{0};
     float reviewGain_ = 1.f;
+    howl::Guard howl_;
     float fbGain_ = 1.f;
     int hot_ = 0;
     std::atomic<bool> feedback_{false};

@@ -125,6 +125,7 @@ object Studio {
     }
 
     fun toast(msg: String) { message = msg }
+    private var lastFbToast = 0L
 
     private fun micGranted() = androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) ==
         android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -266,7 +267,10 @@ object Studio {
         pitchHz = NativeEngine.pitchHz()
         correction = NativeEngine.correction()
         if (NativeEngine.takeBeatEnded() && recording) stopRecording()
-        if (NativeEngine.takeFeedback()) toast("Fischio: ho abbassato la voce in cassa (allontana il telefono dalla bocca o usa le cuffie)")
+        if (NativeEngine.takeFeedback() && System.currentTimeMillis() - lastFbToast > 15_000) {
+            lastFbToast = System.currentTimeMillis()
+            toast("Fischio tolto dalla voce in cassa. Se torna, allontana il microfono dalla cassa o usa le cuffie")
+        }
         if (NativeEngine.takeOverflow()) toast("Telefono troppo lento: un pezzo di registrazione è andato perso")
     }
 
