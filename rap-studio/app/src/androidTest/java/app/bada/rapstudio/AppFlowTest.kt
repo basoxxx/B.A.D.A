@@ -52,7 +52,7 @@ class AppFlowTest {
         }
         shot("MANCA"); error("Non trovo $sel")
     }
-    private fun tap(text: String, ms: Long = 10_000) = find(By.textContains(text), ms).click()
+    private fun tap(text: String, ms: Long = 10_000) = tap(By.textContains(text), ms)
     /** Scorre la schermata finché compare il testo, poi lo tocca. */
     private fun scrollTap(text: String) {
         val sel = By.textContains(text)
@@ -60,7 +60,7 @@ class AppFlowTest {
             dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
                 ?.scrollUntil(Direction.DOWN, Until.findObject(sel))
         }
-        tap(text)
+        tap(sel)
     }
     private fun waitNotBusy(ms: Long) {
         val end = System.currentTimeMillis() + ms
@@ -89,6 +89,14 @@ class AppFlowTest {
         find(By.desc("Registra"))
     }
 
+    /** Tocca un elemento; se lo schermo lo ridisegna proprio in quel momento lo ritrova e riprova. */
+    private fun tap(sel: BySelector, ms: Long = 10_000) {
+        repeat(5) {
+            try { find(sel, ms).click(); return } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(300) }
+        }
+        find(sel, ms).click()
+    }
+
     @Test fun fullSession() {
         val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(launch)
@@ -100,7 +108,7 @@ class AppFlowTest {
         shot("studio")
 
         // --- generatore di basi ---
-        find(By.text("Basi")).click(); find(By.textContains("Crea la tua base"))
+        tap(By.text("Basi")); find(By.textContains("Crea la tua base"))
         tap("Boom bap"); Thread.sleep(400); shot("crea_base")
         scrollTap("Corta")
         val t0 = System.currentTimeMillis()
@@ -119,7 +127,7 @@ class AppFlowTest {
         assertTrue("stile scelto: ${b.title}", b.title.startsWith(BeatGen.Style.BOOMBAP.label))
 
         // --- blocco testi ---
-        find(By.desc("Testo")).click()
+        tap(By.desc("Testo"))
         find(By.clazz("android.widget.EditText")).text = "Prima barra sulla base boom bap\nSeconda barra, flow pulito"
         Thread.sleep(500); shot("testo")
         assertTrue("testo salvato", Studio.lyrics.startsWith("Prima barra"))
@@ -146,15 +154,15 @@ class AppFlowTest {
         val t5 = System.currentTimeMillis()
         while (Studio.reviewTake == null && System.currentTimeMillis() - t5 < 15_000) Thread.sleep(200)
         log("riascolto pronto: ${Studio.reviewTake?.name}")
-        find(By.desc("Riascolta")).click(); Thread.sleep(2500)
+        tap(By.desc("Riascolta")); Thread.sleep(2500)
         val p1 = NativeEngine.beatPosition(); Thread.sleep(1000)
         log("riascolto: la base avanza ${NativeEngine.beatPosition() - p1} frame/s, livello voce ${Studio.level}")
         shot("riascolto")
-        find(By.text("Trap melodico")).click(); Thread.sleep(1500); shot("riascolto_stile")
+        tap(By.text("Trap melodico")); Thread.sleep(1500); shot("riascolto_stile")
         log("stile in riascolto: ${Studio.styleId}")
 
         // --- layer (seconda voce sopra la take, come Voloco) ---
-        find(By.desc("Aggiungi voce")).click()
+        tap(By.desc("Aggiungi voce"))
         val t7 = System.currentTimeMillis()
         while (!Studio.recording && System.currentTimeMillis() - t7 < 20_000) Thread.sleep(200)
         Thread.sleep(3000); shot("layer_in_registrazione")
@@ -166,7 +174,7 @@ class AppFlowTest {
         val t9 = System.currentTimeMillis()
         while (Studio.reviewTake == null && System.currentTimeMillis() - t9 < 20_000) Thread.sleep(200)
         shot("layer_riascolto")
-        find(By.desc("Chiudi riascolto")).click(); Thread.sleep(800)
+        tap(By.desc("Chiudi riascolto")); Thread.sleep(800)
         log("stile salvato sulla take: ${Studio.takes.first { it.parentId == null }.fxName}")
 
         // --- registra sopra (punch-in): si torna a 2 s e si registra 2 s ---
@@ -177,7 +185,7 @@ class AppFlowTest {
             val count = Studio.takes.size
             val target = Studio.punchTarget!!
             val before = target.frames
-            find(By.desc("Registra")).click(); Thread.sleep(2500)
+            tap(By.desc("Registra")); Thread.sleep(2500)
             inst.runOnMainSync { Studio.stopRecording() }
             val t3 = System.currentTimeMillis()
             while (Studio.recording && System.currentTimeMillis() - t3 < 15_000) Thread.sleep(200)
@@ -187,14 +195,14 @@ class AppFlowTest {
         }
 
         // --- pannello avanzato dello Studio ---
-        find(By.desc("Effetti")).click(); Thread.sleep(800); shot("effetti")
+        tap(By.desc("Effetti")); Thread.sleep(800); shot("effetti")
         dev.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 1f)
         Thread.sleep(400); shot("effetti_avanzate")
         closeSheet()
 
         // --- registrazioni: cambio stile ed export ---
         inst.runOnMainSync { Studio.exitReview() }
-        find(By.text("Canzoni")).click(); find(By.textContains("take 1")).click()
+        tap(By.text("Canzoni")); tap(By.textContains("take 1"))
         Thread.sleep(600); shot("dettaglio_take")
         scrollTap("Trap melodico")
         waitNotBusy(120_000)
@@ -212,16 +220,16 @@ class AppFlowTest {
         repeat(4) { if (dev.findObject(By.text("Basi")) == null) { dev.pressBack(); Thread.sleep(1200) } }
 
         // --- le altre schede ---
-        find(By.text("Basi")).click(); find(By.text("Le mie")).click(); Thread.sleep(600); shot("le_mie_basi")
-        find(By.text("Siti gratis")).click(); Thread.sleep(600); shot("siti_gratis")
-        find(By.text("Impost.")).click(); Thread.sleep(600); shot("impostazioni")
+        tap(By.text("Basi")); tap(By.text("Le mie")); Thread.sleep(600); shot("le_mie_basi")
+        tap(By.text("Siti gratis")); Thread.sleep(600); shot("siti_gratis")
+        tap(By.text("Impost.")); Thread.sleep(600); shot("impostazioni")
 
         // --- MusicaLibera: playlist (la ricerca YouTube dipende dalla rete: solo nel resoconto) ---
-        find(By.text("Musica")).click(); Thread.sleep(800); shot("musica")
-        find(By.text("Libreria")).click(); Thread.sleep(500)
-        find(By.text("Nuova playlist")).click()
+        tap(By.text("Musica")); Thread.sleep(800); shot("musica")
+        tap(By.text("Libreria")); Thread.sleep(500)
+        tap(By.text("Nuova playlist"))
         find(By.clazz("android.widget.EditText")).text = "Allenamento"
-        find(By.text("OK")).click(); Thread.sleep(700); shot("playlist_nuova")
+        tap(By.text("OK")); Thread.sleep(700); shot("playlist_nuova")
         assertTrue("playlist creata", app.bada.rapstudio.music.Playlists.all.any { it.name == "Allenamento" })
         inst.runOnMainSync { app.bada.rapstudio.music.Playlists.import("Sfera Ebbasta - Ciny\nGuè - Chico") }
         val t4 = System.currentTimeMillis()
@@ -241,7 +249,7 @@ class AppFlowTest {
             Thread.sleep(1500); shot("in_riproduzione")
             inst.runOnMainSync { app.bada.rapstudio.music.Music.expanded = false; app.bada.rapstudio.music.Music.pause() }
         }
-        find(By.text("Home")).click(); Thread.sleep(1200); shot("musica_home")
+        tap(By.text("Home")); Thread.sleep(1200); shot("musica_home")
         log("TUTTO OK")
     }
 }
