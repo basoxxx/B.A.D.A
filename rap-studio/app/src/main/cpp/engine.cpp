@@ -137,26 +137,48 @@ public:
         const float beatGain = chain_.get(dsp::P_BEAT_GAIN);
 
         std::unique_lock<std::mutex> beatLock(beatLock_, std::try_to_lock);
-        const bool beatOk = beatLock.owns_lock() && beatPlaying_.load() && !beat_.empty();
+        const bool locked = beatLock.owns_lock();
+        // Riascolto (come Voloco): la voce registrata (pulita) ripassa negli effetti in diretta insieme alla base,
+        // così si cambia stile mentre si ascolta, senza fare il mix.
+        const int review = locked && !rec ? review_.load() : 0;  // 0 no, 1 voce pulita negli effetti, 2 voce già con effetti
+        const bool beatOk = locked && beatPlaying_.load() && (!beat_.empty() || review);
         int64_t pos = beatPos_.load();
-        const int64_t frames = int64_t(beat_.size() / 2);
+        const int64_t beatFrames = int64_t(beat_.size() / 2);
+        const int64_t frames = review ? std::max(beatFrames, vocalStart_ + int64_t(vocal_.size()) + rate_ / 2) : beatFrames;
+        const int64_t chainLat = review == 1 ? chainLatency_.load() : 0;
+        // in altoparlante la voce in cassa si abbassa un po' (meno rischio di fischio)
+        const float liveGain = monitor && !review ? voiceGain * (speaker_.load() ? 0.7f : 1.f) * fbGain_ : 0.f;
 
-        float peak = 0;
+        float peak = 0, voicePeak = 0;
         for (int i = 0; i < numFrames; ++i) {
             float mic = i < int(inBuf_.size()) ? inBuf_[i] : 0.f;
-            peak = std::max(peak, std::fabs(mic));
-            float voice = chain_.process(mic);
+            float src = mic;
+            if (review) {
+                src = 0.f;
+                if (beatOk) {
+                    const int64_t k = pos - vocalStart_ + chainLat;
+                    if (k >= 0 && k < int64_t(vocal_.size())) src = vocal_[size_t(k)];
+                }
+            }
+            peak = std::max(peak, std::fabs(src));  // nel riascolto il visualizzatore segue la voce registrata
+            float voice = review == 2 ? src : chain_.process(src);
             if (i == 0) chainLatency_.store(chain_.latency());
             if (rec) { ring_.push(voice); dryRing_.push(mic); }
-            const bool live = monitor && !speaker_.load();  // in altoparlante la voce non torna in cassa (niente ritorno)
             float b = 0;
             if (beatOk && pos < frames) {
-                b = (beat_[size_t(pos) * 2] + beat_[size_t(pos) * 2 + 1]) * (0.5f / 32768.f);  // somma mono
+                if (pos < beatFrames) b = (beat_[size_t(pos) * 2] + beat_[size_t(pos) * 2 + 1]) * (0.5f / 32768.f);  // somma mono
                 ++pos;
             }
-            float y = b * beatGain + (live ? voice * voiceGain : 0.f);
+            const float v = review ? (beatOk ? voice * reviewGain_ : 0.f) : voice * liveGain;
+            voicePeak = std::max(voicePeak, std::fabs(v));
+            float y = b * beatGain + v;
             y = y > 1.f || y < -1.f ? std::tanh(y) : y;  // limitatore morbido: niente distorsione digitale dura
             for (int c = 0; c < outChannels_; ++c) out[i * outChannels_ + c] = y;
+        }
+        // Anti-fischio: se la voce in cassa resta fortissima a lungo (ritorno microfono-cassa) si abbassa da sola.
+        if (liveGain > 0.f) {
+            if (voicePeak > 0.85f) { if (++hot_ > 12) { fbGain_ = std::max(0.25f, fbGain_ * 0.8f); hot_ = 0; feedback_.store(true); } }
+            else { hot_ = 0; fbGain_ = std::min(1.f, fbGain_ * 1.0015f); }
         }
         if (beatOk) {
             beatPos_.store(pos);
@@ -232,6 +254,20 @@ public:
         beat_.shrink_to_fit();
         beatPos_.store(0);
     }
+    /** Voce per il riascolto: [wet]=true già con effetti, altrimenti pulita (ripassa negli effetti). */
+    void loadVocal(const float* data, size_t n, int64_t start, bool wet) {
+        std::lock_guard<std::mutex> g(beatLock_);
+        vocal_.assign(data, data + n);
+        vocalStart_ = start;
+        review_.store(wet ? 2 : 1);
+    }
+    void clearVocal() {
+        std::lock_guard<std::mutex> g(beatLock_);
+        review_.store(0);
+        vocal_.clear(); vocal_.shrink_to_fit();
+    }
+    void setReviewGain(float g) { reviewGain_ = g; }
+    bool takeFeedback() { return feedback_.exchange(false); }
     void setBeatPlaying(bool on) { if (on) beatEnded_.store(false); beatPlaying_.store(on); }
     void seekBeat(int64_t frame) { beatPos_.store(std::max<int64_t>(0, frame)); }
     int64_t beatPos() const { return beatPos_.load(); }
@@ -298,6 +334,13 @@ private:
 
     std::mutex beatLock_;
     std::vector<int16_t> beat_;  // stereo interleaved, già al sample rate del motore
+    std::vector<float> vocal_;   // voce del riascolto
+    int64_t vocalStart_ = 0;     // frame della base in cui suona il campione 0 della voce
+    std::atomic<int> review_{0};
+    float reviewGain_ = 1.f;
+    float fbGain_ = 1.f;
+    int hot_ = 0;
+    std::atomic<bool> feedback_{false};
     std::atomic<int64_t> beatPos_{0}, recStartBeatPos_{0};
     std::atomic<bool> beatPlaying_{false}, beatEnded_{false}, running_{false};
     std::atomic<bool> recording_{false}, recordPending_{false};
@@ -329,6 +372,15 @@ FN(void, loadBeat)(JNIEnv* env, jobject, jshortArray data) {
     env->ReleaseShortArrayElements(data, p, JNI_ABORT);
 }
 FN(void, clearBeat)(JNIEnv*, jobject) { engine().clearBeat(); }
+FN(void, loadVocal)(JNIEnv* env, jobject, jfloatArray data, jlong start, jboolean wet) {
+    jsize n = env->GetArrayLength(data);
+    jfloat* p = env->GetFloatArrayElements(data, nullptr);
+    engine().loadVocal(p, size_t(n), start, wet);
+    env->ReleaseFloatArrayElements(data, p, JNI_ABORT);
+}
+FN(void, clearVocal)(JNIEnv*, jobject) { engine().clearVocal(); }
+FN(void, setReviewGain)(JNIEnv*, jobject, jfloat g) { engine().setReviewGain(g); }
+FN(jboolean, takeFeedback)(JNIEnv*, jobject) { return engine().takeFeedback(); }
 FN(void, setBeatPlaying)(JNIEnv*, jobject, jboolean on) { engine().setBeatPlaying(on); }
 FN(void, seekBeat)(JNIEnv*, jobject, jlong frame) { engine().seekBeat(frame); }
 FN(jlong, beatPosition)(JNIEnv*, jobject) { return engine().beatPos(); }

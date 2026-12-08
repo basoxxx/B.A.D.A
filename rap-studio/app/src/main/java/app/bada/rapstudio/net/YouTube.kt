@@ -66,6 +66,41 @@ object YouTube {
         }
     }
 
+    private fun toResult(item: StreamInfoItem) = Result(
+        url = item.url,
+        title = item.name,
+        channel = (item.uploaderName ?: "").removeSuffix(" - Topic"),
+        durationSec = item.duration,
+        thumbnail = item.thumbnails.sortedBy { it.width }.firstOrNull { it.width >= 300 }?.url ?: item.thumbnails.lastOrNull()?.url,
+    )
+
+    private val LIST = Regex("""[?&]list=([\w-]{10,})""")
+
+    /** Link di una playlist YouTube o YouTube Music ("...?list=..."), oppure null. */
+    fun playlistLink(text: String): String? = LIST.find(text)?.let { "https://www.youtube.com/playlist?list=${it.groupValues[1]}" }
+
+    /** Nome e brani di una playlist YouTube / YouTube Music (fino a [max] brani). */
+    fun playlist(url: String, max: Int = 500): Pair<String, List<Result>> {
+        init()
+        val info = org.schabi.newpipe.extractor.playlist.PlaylistInfo.getInfo(ServiceList.YouTube, url)
+        val out = ArrayList<Result>()
+        info.relatedItems.forEach { out += toResult(it) }
+        var page = info.nextPage
+        while (page != null && out.size < max) {
+            val more = org.schabi.newpipe.extractor.playlist.PlaylistInfo.getMoreItems(ServiceList.YouTube, url, page)
+            more.items.forEach { out += toResult(it) }
+            page = if (more.hasNextPage()) more.nextPage else null
+        }
+        return (info.name ?: "Playlist YouTube") to out.filter { it.durationSec != 0L }.take(max)
+    }
+
+    /** Brani consigliati dopo questo (per la coda automatica, come la "radio" delle app di musica). */
+    fun related(url: String): List<Result> {
+        init()
+        return StreamInfo.getInfo(ServiceList.YouTube, url).relatedItems.filterIsInstance<StreamInfoItem>()
+            .filter { it.duration in 60..900 }.map(::toResult)
+    }
+
     /** URL diretto dell'audio, per l'anteprima senza scaricare. */
     fun previewUrl(url: String): String { init(); return bestAudio(StreamInfo.getInfo(ServiceList.YouTube, url)).content }
 

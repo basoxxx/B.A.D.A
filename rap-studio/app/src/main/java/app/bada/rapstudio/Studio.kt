@@ -236,6 +236,7 @@ object Studio {
         pitchHz = NativeEngine.pitchHz()
         correction = NativeEngine.correction()
         if (NativeEngine.takeBeatEnded() && recording) stopRecording()
+        if (NativeEngine.takeFeedback()) toast("Fischio: ho abbassato la voce in cassa (allontana il telefono dalla bocca o usa le cuffie)")
         if (NativeEngine.takeOverflow()) toast("Telefono troppo lento: un pezzo di registrazione è andato perso")
     }
 
@@ -306,6 +307,7 @@ object Studio {
 
     fun selectBeat(b: Beat) {
         stopPreview()
+        if (reviewTake != null) exitReview()
         beat = b
         prefs().edit().putString("beat", b.id).apply()
         loadBeat(b)
@@ -365,14 +367,17 @@ object Studio {
     }
 
     fun togglePlay() {
-        if (beat == null || beatLoading != null) return
+        if ((beat == null && reviewTake == null) || beatLoading != null) return
         if (!NativeEngine.isBeatPlaying()) Music.pause()
-        if (beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames) NativeEngine.seekBeat(0)
+        if (reviewTake != null) {
+            if (NativeEngine.beatPosition() >= reviewEnd - 1) NativeEngine.seekBeat(reviewStart)
+        } else if (beatFrames > 0 && NativeEngine.beatPosition() >= beatFrames) NativeEngine.seekBeat(0)
         NativeEngine.setBeatPlaying(!NativeEngine.isBeatPlaying())
     }
 
     fun seek(fraction: Float) {
-        NativeEngine.seekBeat((beatFrames * fraction.coerceIn(0f, 1f)).toLong())
+        val total = if (beatFrames > 0) beatFrames else reviewEnd
+        NativeEngine.seekBeat((total * fraction.coerceIn(0f, 1f)).toLong())
         beatPos = NativeEngine.beatPosition()
     }
 
@@ -380,6 +385,7 @@ object Studio {
 
     fun startRecording() {
         if (recording || engineRate <= 0) return
+        if (reviewTake != null) exitReview()
         stopPreview()
         Music.pause()
         val rate = engineRate
@@ -440,10 +446,13 @@ object Studio {
                 file.delete(); dryFile.delete()
                 lib.saveTake(punch.copy(frames = wet.size.toLong(), chainLatency = maxOf(punch.chainLatency, chainLat)))
                 val sec = off / rate
-                main.post { refresh(); toast("Registrato sopra «${punch.name}» da ${sec / 60}:${"%02d".format(sec % 60)}") }
+                main.post {
+                    refresh(); toast("Registrato sopra «${punch.name}» da ${sec / 60}:${"%02d".format(sec % 60)}")
+                    lib.takes().firstOrNull { it.id == punch.id }?.let { review(it, autoplay = false) }
+                }
             } else {
                 lib.saveTake(take)
-                main.post { refresh(); toast("Registrazione salvata") }
+                main.post { refresh(); toast("Registrazione salvata: premi Play per riascoltarla"); review(take, autoplay = false) }
             }
         }
     }
@@ -539,6 +548,83 @@ object Studio {
         main.post { play(id, null, u) }
     }
 
+    // --- riascolto (come Voloco): base + voce dal motore, subito, senza mix ----------------------
+
+    /** Take in riascolto nello Studio: il carosello stili cambia la voce mentre suona. */
+    var reviewTake by mutableStateOf<Take?>(null)
+        private set
+    var reviewLoading by mutableStateOf(false)
+        private set
+    /** Dove inizia la voce della take (frame della base): "Da capo" del riascolto. */
+    var reviewStart by mutableLongStateOf(0L)
+        private set
+    /** Fine del riascolto (frame): con le take a cappella non c'è una base a dare la durata. */
+    var reviewEnd by mutableLongStateOf(0L)
+        private set
+
+    private fun takeParams(t: Take) = (t.fx ?: t.recParams)
+
+    fun review(t: Take, autoplay: Boolean = true) {
+        if (recording) return
+        if (engineRate <= 0 || t.rate != engineRate) { previewTake(t); return }  // registrata con un'altra scheda audio
+        stopPreview(); Music.pause()
+        if (reviewTake != null && reviewTake?.id != t.id) exitReview()
+        NativeEngine.setBeatPlaying(false)
+        val b = t.beatId?.let { lib.beat(it) }
+        if (b != null && beat?.id != b.id) selectBeat(b)
+        if (b == null && beat != null) { beat = null; NativeEngine.clearBeat(); beatFrames = 0; loadLyrics() }
+        reviewLoading = true
+        thread(name = "review") {
+            try {
+                val dry = lib.takeDryFile(t)
+                val useDry = dry.exists() && takeParams(t) != null
+                val data = WavWriter.readMono(if (useDry) dry else lib.takeFile(t))
+                val start = t.beatStart - if (useDry) t.latency else t.latency + t.chainLatency
+                val t0 = System.currentTimeMillis()
+                while (beatLoading != null && System.currentTimeMillis() - t0 < 60_000) Thread.sleep(40)
+                main.post {
+                    reviewLoading = false
+                    if (recording) return@post
+                    if (useDry) {
+                        takeParams(t)!!.forEachIndexed { i, v -> if (i in Param.FX || i == Param.KEY || i == Param.MODE) setParam(i, v, manual = false) }
+                        styleId = Style.ALL.firstOrNull { it.name == t.fxName }?.id
+                    }
+                    NativeEngine.setReviewGain(t.voiceGain)
+                    NativeEngine.loadVocal(data, start, wet = !useDry)
+                    reviewTake = t
+                    reviewStart = maxOf(0L, start)
+                    reviewEnd = maxOf(beatFrames, start + data.size)
+                    NativeEngine.seekBeat(reviewStart)
+                    beatPos = reviewStart
+                    if (autoplay) NativeEngine.setBeatPlaying(true)
+                }
+            } catch (e: Exception) {
+                main.post { reviewLoading = false; toast("Non riesco a riascoltare: ${e.message}") }
+            }
+        }
+    }
+
+    /** Esce dal riascolto; se nel frattempo hai cambiato stile, la take lo tiene (come in Voloco). */
+    fun exitReview() {
+        val t = reviewTake ?: return
+        NativeEngine.setBeatPlaying(false)
+        NativeEngine.clearVocal()
+        reviewTake = null
+        val now = params.toList()
+        val before = takeParams(t)
+        if (before != null && lib.takeDryFile(t).exists() && Param.FX.any { before.getOrNull(it) != now[it] } ||
+            before != null && (before.getOrNull(Param.KEY) != now[Param.KEY] || before.getOrNull(Param.MODE) != now[Param.MODE])) {
+            val name = Style.byId(styleId)?.name ?: "Personalizzato"
+            lib.takes().firstOrNull { it.id == t.id }?.let { cur -> updateTake(cur.copy(fx = now, fxName = name)) }
+        }
+    }
+
+    fun restartReview() {
+        if (reviewTake == null) return
+        NativeEngine.seekBeat(reviewStart); beatPos = reviewStart
+        if (!NativeEngine.isBeatPlaying()) NativeEngine.setBeatPlaying(true)
+    }
+
     fun previewTake(t: Take) = background("Preparo l'ascolto…") {
         val out = File(app.cacheDir, "preview.wav")
         val mix = render(t)
@@ -591,7 +677,7 @@ object Studio {
         val updated = if (st == null) t.copy(fx = null)
         else t.copy(fx = st.applyTo(base).toList(), fxName = st.name)
         updateTake(updated)
-        previewTake(updated)
+        review(updated)
     }
 
     /** Cambia la tonalità dell'autotune di una registrazione già fatta. */
@@ -600,12 +686,12 @@ object Studio {
         base[Param.KEY] = key.toFloat(); base[Param.MODE] = mode.toFloat()
         val updated = t.copy(fx = base.toList(), fxName = t.fxName)
         updateTake(updated)
-        previewTake(updated)
+        review(updated)
     }
 
     fun updateTake(t: Take) { lib.saveTake(t); refresh() }
 
-    fun deleteTake(t: Take) { stopPreview(); lib.deleteTake(t); refresh() }
+    fun deleteTake(t: Take) { stopPreview(); if (reviewTake?.id == t.id) exitReview(); lib.deleteTake(t); refresh() }
 
     /** Mix voce + base in M4A, copia in Musica/Rap Studio e apre "Condividi" con i crediti della base. */
     fun exportAndShare(t: Take, launch: (Intent) -> Unit) = background("Creo la canzone…") {

@@ -1,5 +1,6 @@
 package app.bada.rapstudio.ui
 
+import androidx.compose.material.icons.rounded.*
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,7 +64,7 @@ fun BeatsScreen(onChosen: () -> Unit, onOpenSite: (Site) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(if (Studio.beats.isEmpty()) 0 else 1) }
     Column(Modifier.fillMaxSize()) {
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-            listOf("✨ Crea", "Le mie", "YouTube", "Siti gratis", "Importa").forEachIndexed { i, t ->
+            listOf("Crea", "Le mie", "YouTube", "Siti gratis", "Importa").forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) })
             }
         }
@@ -109,9 +110,9 @@ private fun MyBeats(onChosen: () -> Unit) {
                         }
                     }
                     TextButton(onClick = { if (s.previewing == b.id) s.stopPreview() else s.previewBeat(b) }) {
-                        Text(if (s.previewing == b.id) "■" else "▶")
+                        Ico(if (s.previewing == b.id) androidx.compose.material.icons.Icons.Rounded.Stop else androidx.compose.material.icons.Icons.Rounded.PlayArrow, if (s.previewing == b.id) "Stop" else "Ascolta")
                     }
-                    TextButton(onClick = { confirmDelete = b }) { Text("✕") }
+                    TextButton(onClick = { confirmDelete = b }) { Ico(androidx.compose.material.icons.Icons.Rounded.Close, "Elimina") }
                 }
             }
         }
@@ -189,7 +190,7 @@ private fun YouTubeSearch() {
                         Column(horizontalAlignment = Alignment.End) {
                             TextButton(onClick = {
                                 if (s.previewing == r.url) s.stopPreview() else s.previewUrl(r.url) { YouTube.previewUrl(r.url) }
-                            }) { Text(if (s.previewing == r.url) "■" else "▶") }
+                            }) { Ico(if (s.previewing == r.url) androidx.compose.material.icons.Icons.Rounded.Stop else androidx.compose.material.icons.Icons.Rounded.PlayArrow, if (s.previewing == r.url) "Stop" else "Ascolta") }
                             TextButton(onClick = { s.importYouTube(r.url, null) }) { Text("Usa") }
                         }
                     }

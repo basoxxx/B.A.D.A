@@ -141,6 +141,18 @@ class AppFlowTest {
         assertTrue("registrazione di almeno 4 s", take.seconds > 4)
         shot("dopo_registrazione")
 
+        // --- riascolto immediato (come Voloco): parte da solo dopo la registrazione ---
+        val t5 = System.currentTimeMillis()
+        while (Studio.reviewTake == null && System.currentTimeMillis() - t5 < 15_000) Thread.sleep(200)
+        log("riascolto pronto: ${Studio.reviewTake?.name}")
+        find(By.desc("Riascolta")).click(); Thread.sleep(2500)
+        val p1 = NativeEngine.beatPosition(); Thread.sleep(1000)
+        log("riascolto: la base avanza ${NativeEngine.beatPosition() - p1} frame/s, livello voce ${Studio.level}")
+        shot("riascolto")
+        find(By.text("Trap melodico")).click(); Thread.sleep(1500); shot("riascolto_stile")
+        find(By.desc("Chiudi riascolto")).click(); Thread.sleep(800)
+        log("stile salvato sulla take: ${Studio.takes[0].fxName}")
+
         // --- registra sopra (punch-in): si torna a 2 s e si registra 2 s ---
         inst.runOnMainSync { Studio.seek(2.0f * Studio.engineRate / Studio.beatFrames) }
         Thread.sleep(700); shot("punch_pronto")
@@ -186,8 +198,8 @@ class AppFlowTest {
 
         // --- MusicaLibera: playlist (la ricerca YouTube dipende dalla rete: solo nel resoconto) ---
         find(By.text("Musica")).click(); Thread.sleep(800); shot("musica")
-        find(By.text("🎶 Playlist")).click(); Thread.sleep(500)
-        find(By.text("➕ Nuova")).click()
+        find(By.text("Libreria")).click(); Thread.sleep(500)
+        find(By.text("Nuova playlist")).click()
         find(By.clazz("android.widget.EditText")).text = "Allenamento"
         find(By.text("OK")).click(); Thread.sleep(700); shot("playlist_nuova")
         assertTrue("playlist creata", app.bada.rapstudio.music.Playlists.all.any { it.name == "Allenamento" })
@@ -196,6 +208,20 @@ class AppFlowTest {
         while (app.bada.rapstudio.music.Playlists.importing != null && System.currentTimeMillis() - t4 < 90_000) Thread.sleep(500)
         log("import elenco: ${app.bada.rapstudio.music.Playlists.all.map { it.name + "=" + it.tracks.size }}")
         dev.pressBack(); Thread.sleep(600); shot("playlist_elenco")
+        // riproduzione (dipende dalla rete: solo resoconto) con precarica e coda automatica
+        val imported = app.bada.rapstudio.music.Playlists.all.firstOrNull { it.tracks.isNotEmpty() }
+        if (imported != null) {
+            inst.runOnMainSync { app.bada.rapstudio.music.Music.playList(imported.tracks, 0, "Playlist") }
+            val t6 = System.currentTimeMillis()
+            while (!app.bada.rapstudio.music.Music.playing && System.currentTimeMillis() - t6 < 40_000) Thread.sleep(500)
+            Thread.sleep(8000)
+            log("musica: in riproduzione=${app.bada.rapstudio.music.Music.playing} coda=${app.bada.rapstudio.music.Music.queue.size} " +
+                "pronti=${app.bada.rapstudio.music.Music.queue.count { app.bada.rapstudio.music.Offline.isReady(it) }}")
+            inst.runOnMainSync { app.bada.rapstudio.music.Music.expanded = true }
+            Thread.sleep(1500); shot("in_riproduzione")
+            inst.runOnMainSync { app.bada.rapstudio.music.Music.expanded = false; app.bada.rapstudio.music.Music.pause() }
+        }
+        find(By.text("Home")).click(); Thread.sleep(1200); shot("musica_home")
         log("TUTTO OK")
     }
 }

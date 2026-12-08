@@ -42,3 +42,13 @@ class SpotifyEmbedTest {
         assertEquals(Spotify.Wanted("Chico", "Guè, Marracash", 180), l[1])
     }
 }
+
+class YouTubePlaylistLinkTest {
+    @Test fun links() {
+        assertEquals("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG",
+            app.bada.rapstudio.net.YouTube.playlistLink("https://music.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG&si=x"))
+        assertEquals("https://www.youtube.com/playlist?list=RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs",
+            app.bada.rapstudio.net.YouTube.playlistLink("https://www.youtube.com/watch?v=abc&list=RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs"))
+        assertNull(app.bada.rapstudio.net.YouTube.playlistLink("https://youtu.be/abc"))
+    }
+}

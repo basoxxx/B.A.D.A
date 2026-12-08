@@ -16,25 +16,25 @@ import kotlin.math.tanh
  * dell'utente: nessun problema di licenza.
  */
 object BeatGen {
-    enum class Instrument(val label: String, val emoji: String) {
-        BELL("Campane", "🔔"), PIANO("Piano", "🎹"), RHODES("Rhodes", "🎷"), PLUCK("Pluck", "🎸"), SYNTH("Synth", "⚡"),
-        MARIMBA("Marimba", "🪵"), PAD("Pad", "🌫"), FLUTE("Flauto", "🪈")
+    enum class Instrument(val label: String) {
+        BELL("Campane"), PIANO("Piano"), RHODES("Rhodes"), PLUCK("Pluck"), SYNTH("Synth"),
+        MARIMBA("Marimba"), PAD("Pad"), FLUTE("Flauto")
     }
 
     /** Famiglia ritmica: decide batteria, basso e "suono" del mix. */
     enum class Groove { TRAP, BOOMBAP, DEMBOW, AFRO, JERSEY }
 
-    enum class Style(val label: String, val emoji: String, val bpm: Int, val groove: Groove, val instrument: Instrument, val desc: String) {
-        TRAP("Trap", "🔥", 140, Groove.TRAP, Instrument.BELL, "808, hi-hat veloci, clap pesante"),
-        DARK("Dark", "🌑", 150, Groove.TRAP, Instrument.FLUTE, "Trap cupa, scala armonica"),
-        MELODIC("Melodico", "🌙", 130, Groove.TRAP, Instrument.PIANO, "Trap morbida per i ritornelli cantati"),
-        DRILL("Drill NY", "🥶", 142, Groove.TRAP, Instrument.PLUCK, "Hi-hat saltellanti, 808 che scivola"),
-        UKDRILL("Drill UK", "🇬🇧", 142, Groove.TRAP, Instrument.PIANO, "Charleston in terzina, rullanti spezzati, 808 lungo e scivolato"),
-        JERSEY("Jersey club", "🛏", 145, Groove.JERSEY, Instrument.SYNTH, "Cassa in terzina sul 4, chop e cigolii, da ballare"),
-        BOOMBAP("Boom bap", "📼", 90, Groove.BOOMBAP, Instrument.PIANO, "Rap anni '90: swing, rullante secco, vinile"),
-        LOFI("Lo-fi", "☕", 84, Groove.BOOMBAP, Instrument.RHODES, "Accordi jazz, suono caldo e rilassato"),
-        REGGAETON("Reggaeton", "💃", 96, Groove.DEMBOW, Instrument.SYNTH, "Ritmo dembow, si balla"),
-        AFRO("Afro", "🌴", 106, Groove.AFRO, Instrument.MARIMBA, "Afrobeats: clave, shaker e marimba"),
+    enum class Style(val label: String, val bpm: Int, val groove: Groove, val instrument: Instrument, val desc: String) {
+        TRAP("Trap", 140, Groove.TRAP, Instrument.BELL, "808, hi-hat veloci, clap pesante"),
+        DARK("Dark", 150, Groove.TRAP, Instrument.FLUTE, "Trap cupa, scala armonica"),
+        MELODIC("Melodico", 130, Groove.TRAP, Instrument.PIANO, "Trap morbida per i ritornelli cantati"),
+        DRILL("Drill NY", 142, Groove.TRAP, Instrument.PLUCK, "Hi-hat saltellanti, 808 che scivola"),
+        UKDRILL("Drill UK", 142, Groove.TRAP, Instrument.PIANO, "Charleston in terzina, rullanti spezzati, 808 lungo e scivolato"),
+        JERSEY("Jersey club", 145, Groove.JERSEY, Instrument.SYNTH, "Cassa in terzina sul 4, chop e cigolii, da ballare"),
+        BOOMBAP("Boom bap", 90, Groove.BOOMBAP, Instrument.PIANO, "Rap anni '90: swing, rullante secco, vinile"),
+        LOFI("Lo-fi", 84, Groove.BOOMBAP, Instrument.RHODES, "Accordi jazz, suono caldo e rilassato"),
+        REGGAETON("Reggaeton", 96, Groove.DEMBOW, Instrument.SYNTH, "Ritmo dembow, si balla"),
+        AFRO("Afro", 106, Groove.AFRO, Instrument.MARIMBA, "Afrobeats: clave, shaker e marimba"),
     }
 
     enum class Section { INTRO, HOOK, VERSE, OUTRO }

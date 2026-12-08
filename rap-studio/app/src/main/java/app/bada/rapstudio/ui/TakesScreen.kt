@@ -1,5 +1,6 @@
 package app.bada.rapstudio.ui
 
+import androidx.compose.material.icons.rounded.*
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,8 +72,17 @@ fun TakesScreen(launch: (Intent) -> Unit) {
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { if (s.previewing == t.id) s.stopPreview() else s.previewTake(t) }) {
-                            Text(if (s.previewing == t.id) "■" else "▶")
+                        // Play immediato come in Voloco: base e voce dal motore, nessun mix da aspettare
+                        val on = (s.reviewTake?.id == t.id && s.playing) || s.previewing == t.id
+                        TextButton(onClick = {
+                            when {
+                                s.previewing == t.id -> s.stopPreview()
+                                s.reviewTake?.id == t.id -> s.togglePlay()
+                                else -> s.review(t)
+                            }
+                        }) {
+                            Ico(if (on) androidx.compose.material.icons.Icons.Rounded.PauseCircle else androidx.compose.material.icons.Icons.Rounded.PlayCircle,
+                                if (on) "Pausa" else "Ascolta", 34.dp)
                         }
                     }
                     if (expanded) TakeDetail(t, launch, onRename = { rename = t }, onDelete = { delete = t })
@@ -157,7 +167,7 @@ private fun RestylePanel(t: Take) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 4.dp)) {
         item { FilterChip(selected = t.fx == null, onClick = { s.restyleTake(t, null) }, label = { Text("Originale") }) }
         items(Style.ALL) { st ->
-            FilterChip(selected = t.fx != null && t.fxName == st.name, onClick = { s.restyleTake(t, st) }, label = { Text("${st.emoji} ${st.name}") })
+            FilterChip(selected = t.fx != null && t.fxName == st.name, onClick = { s.restyleTake(t, st) }, label = { Text(st.name) }, leadingIcon = { Ico(AppIcons.voiceStyle(st.id), null, 18.dp) })
         }
     }
     val p = (t.fx ?: t.recParams)!!

@@ -19,6 +19,12 @@ object NativeEngine {
     /** Base già decodificata: 16 bit stereo interleaved al sample rate del motore. */
     external fun loadBeat(data: ShortArray)
     external fun clearBeat()
+    /** Riascolto: voce della take che suona con la base; [wet]=false = voce pulita che ripassa negli effetti in diretta. */
+    external fun loadVocal(data: FloatArray, startFrame: Long, wet: Boolean)
+    external fun clearVocal()
+    external fun setReviewGain(g: Float)
+    /** L'anti-fischio è intervenuto dall'ultima chiamata. */
+    external fun takeFeedback(): Boolean
     external fun setBeatPlaying(on: Boolean)
     external fun seekBeat(frame: Long)
     external fun beatPosition(): Long

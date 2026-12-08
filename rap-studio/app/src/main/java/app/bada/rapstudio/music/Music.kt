@@ -88,6 +88,16 @@ object Music {
     var shuffle by mutableStateOf(false)
     var repeat by mutableIntStateOf(Queue.REPEAT_OFF)
     var expanded by mutableStateOf(false)  // schermata "In riproduzione" aperta
+    /** Coda automatica: quando la coda sta per finire si aggiungono brani simili (come la radio delle app di musica). */
+    var autoplay by mutableStateOf(true)
+    /** Da dove arriva la coda ("Playlist «Allenamento»", "Ricerca"...), per "In riproduzione da". */
+    var source by mutableStateOf("")
+    /** Primo indice dei brani aggiunti dalla coda automatica (-1 = nessuno). */
+    var autoFrom by mutableIntStateOf(-1)
+        private set
+    /** Con "casuale" il prossimo si sceglie in anticipo, così si può precaricare quello giusto. */
+    private var upcoming = -1
+    private var relatedFor: String? = null
 
     val jobs = mutableStateListOf<Job>()
     val library = mutableStateListOf<Track>()
@@ -101,6 +111,7 @@ object Music {
     fun init(ctx: Context) {
         if (player != null) return
         app = ctx.applicationContext
+        Offline.init(app)
         val http = DefaultHttpDataSource.Factory().setUserAgent(Http.UA).setAllowCrossProtocolRedirects(true)
         val p = ExoPlayer.Builder(app)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
@@ -162,9 +173,10 @@ object Music {
     // --- riproduzione -----------------------------------------------------------------------
 
     /** Riproduce [list] partendo da [start] (come "Riproduci tutto" o un tocco su un risultato). */
-    fun playList(list: List<Track>, start: Int = 0) {
+    fun playList(list: List<Track>, start: Int = 0, from: String = "") {
         if (list.isEmpty()) return
         queue.clear(); queue.addAll(list)
+        source = from; autoFrom = -1; relatedFor = null
         playIndex(start.coerceIn(0, list.lastIndex))
     }
 
@@ -183,9 +195,19 @@ object Music {
         positionMs = 0; durationMs = t.durationSec * 1000
         Studio.pauseForMusic()
         ensureService()
+        upcoming = -1
         thread(name = "music-resolve") {
             val src = try { resolve(t) } catch (e: Exception) {
-                main.post { if (index == i) { loading = false; Studio.toast("Impossibile riprodurre: ${t.title}") } }
+                main.post {
+                    if (index != i) return@post
+                    loading = false
+                    if (!Offline.online()) {
+                        // senza rete: si salta al prossimo brano che è già nel telefono
+                        val k = (1..queue.size).map { (i + it) % queue.size }.firstOrNull { Offline.fileFor(queue[it]) != null && it != i }
+                        if (k != null) { Studio.toast("Sei offline: suono i brani salvati"); playIndex(k) }
+                        else Studio.toast("Sei offline e questo brano non è salvato")
+                    } else Studio.toast("Impossibile riprodurre: ${t.title}")
+                }
                 return@thread
             }
             main.post {
@@ -195,12 +217,43 @@ object Music {
                 p.setMediaItem(MediaItem.Builder().setUri(src).setMediaId(t.key).setMediaMetadata(meta).build())
                 p.prepare()
                 p.play()
+                Offline.played(t, looping = repeat != Queue.REPEAT_OFF)
+                prepareAhead()
+            }
+        }
+    }
+
+    /** Precarica i prossimi 2 brani e allunga la coda automatica quando sta per finire. */
+    private fun prepareAhead() {
+        val n = if (shuffle) {
+            if (upcoming !in queue.indices || upcoming == index) upcoming = Queue.next(index, queue.size, true, repeat, true) ?: -1
+            listOf(upcoming)
+        } else listOf(index + 1, index + 2)
+        Offline.prefetch(n.mapNotNull { queue.getOrNull(it) })
+        val t = current ?: return
+        if (autoplay && !shuffle && t.yt != null && index >= queue.size - 2 && relatedFor != t.yt && Offline.online()) {
+            relatedFor = t.yt
+            val yt = t.yt
+            thread(name = "music-related") {
+                val rel = try { YouTube.related(yt) } catch (e: Exception) { emptyList() }
+                main.post {
+                    if (current?.yt != yt) return@post
+                    val have = queue.map { it.key }.toHashSet()
+                    val add = rel.filter { it.url !in have }.take(5).map {
+                        Track(key = it.url, title = it.title, artist = it.channel, durationSec = it.durationSec, thumb = it.thumbnail, yt = it.url)
+                    }
+                    if (add.isEmpty()) return@post
+                    if (autoFrom < 0) autoFrom = queue.size
+                    queue.addAll(add)
+                    Offline.prefetch(add.take(1))
+                }
             }
         }
     }
 
     private fun resolve(t: Track): String {
         t.uri?.let { return it }
+        Offline.fileFor(t)?.let { return Uri.fromFile(it).toString() }  // già nel telefono: parte subito, anche offline
         val yt = t.yt ?: error("brano senza sorgente")
         streamCache[yt]?.let { (url, at) -> if (System.currentTimeMillis() - at < STREAM_TTL) return url }
         val url = YouTube.previewUrl(yt)
@@ -221,7 +274,7 @@ object Music {
     fun pause() { player?.pause() }
 
     fun next(auto: Boolean) {
-        val n = Queue.next(index, queue.size, shuffle, repeat, auto)
+        val n = if (shuffle && upcoming in queue.indices && upcoming != index) upcoming else Queue.next(index, queue.size, shuffle, repeat, auto)
         if (n == null) { player?.pause(); return }
         playIndex(n)
     }
@@ -240,6 +293,8 @@ object Music {
         if (i == index || i !in queue.indices) return
         queue.removeAt(i)
         if (i < index) index--
+        if (autoFrom > i) autoFrom--
+        upcoming = -1
     }
 
     // --- download (come /api/download: in background, con avanzamento) -----------------------

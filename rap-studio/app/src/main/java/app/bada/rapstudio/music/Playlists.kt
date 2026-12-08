@@ -65,12 +65,27 @@ object Playlists {
         Studio.toast("Scarico ${todo.size} brani in Musica/MusicaLibera")
     }
 
+    /** Tiene la playlist nel telefono per ascoltarla anche offline (memoria dell'app). */
+    fun keepOffline(id: String) {
+        val p = byId(id) ?: return
+        Offline.saveNow(p.tracks)
+        Studio.toast("«${p.name}» sarà disponibile offline")
+    }
+
     /** Link Spotify (playlist/album) o elenco "Artista - Titolo": cerca ogni brano su YouTube e crea la playlist. */
     fun import(input: String) {
         if (importing != null) return
         importing = "Leggo la playlist…"; importProgress = 0f
         thread(name = "pl-import") {
             try {
+                // YouTube / YouTube Music: i brani sono già quelli giusti, niente ricerca
+                YouTube.playlistLink(input)?.let { url ->
+                    val (pname, items) = YouTube.playlist(url)
+                    if (items.isEmpty()) error("Playlist vuota o privata")
+                    val list = items.map { y -> Music.Track(key = y.url, title = y.title, artist = y.channel, durationSec = y.durationSec, thumb = y.thumbnail, yt = y.url) }
+                    main.post { create(pname, list); importing = null; Studio.toast("«$pname»: ${list.size} brani") }
+                    return@thread
+                }
                 val (name, wanted) = if (Spotify.link(input) != null) Spotify.fetch(input) else "Playlist importata" to Spotify.parseTextList(input)
                 if (wanted.isEmpty()) error("Nessun brano trovato")
                 val found = ArrayList<Music.Track>()

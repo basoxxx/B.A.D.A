@@ -38,7 +38,7 @@ fun SettingsScreen(onCheckUpdates: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Collegamento", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Adattatore USB-C con DAC e microfono → splitter TRRS: rosa al microfono, verde alla cassa. " +
+            "Adattatore USB-C con DAC e microfono, poi splitter TRRS: rosa al microfono, verde alla cassa. " +
                 "L'app manda lo stesso segnale sui due canali, quindi la cassa con un solo ingresso riceve base e voce.",
             color = muted,
         )

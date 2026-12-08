@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -154,8 +155,9 @@ class MainActivity : ComponentActivity() {
                 Column {
                     MiniPlayer(onUseAsBeat = useAsBeat)
                     NavigationBar {
-                        listOf("🎙" to "Studio", "🎵" to "Basi", "🎧" to "Musica", "💿" to "Canzoni", "⚙" to "Impost.").forEachIndexed { i, (icon, label) ->
-                            NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label, maxLines = 1) })
+                        val I = androidx.compose.material.icons.Icons.Rounded
+                        listOf(I.Mic to "Studio", I.GraphicEq to "Basi", I.Headphones to "Musica", I.LibraryMusic to "Canzoni", I.Settings to "Impost.").forEachIndexed { i, (icon, label) ->
+                            NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { app.bada.rapstudio.ui.Ico(icon, null) }, label = { Text(label, maxLines = 1) })
                         }
                     }
                 }

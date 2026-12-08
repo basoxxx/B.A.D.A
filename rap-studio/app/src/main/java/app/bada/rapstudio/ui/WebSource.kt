@@ -41,7 +41,7 @@ fun WebSourceScreen(site: Site, onClose: () -> Unit) {
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose) { Text("✕ Chiudi") }
+            TextButton(onClick = onClose) { Text("Chiudi") }
             Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth())

@@ -1,5 +1,6 @@
 package app.bada.rapstudio.ui
 
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,7 +69,7 @@ fun CreateBeat(onChosen: () -> Unit) {
                         border = if (sel) BorderStroke(2.dp, Accent) else null,
                     ) {
                         Column(Modifier.padding(10.dp)) {
-                            Text("${st.emoji} ${st.label}", fontWeight = FontWeight.SemiBold)
+                            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Ico(AppIcons.beatStyle(st), null, 18.dp, tint = Accent); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text(st.label, fontWeight = FontWeight.SemiBold) }
                             Text(st.desc, fontSize = 11.sp, color = muted, lineHeight = 14.sp, maxLines = 2, minLines = 2)
                         }
                     }
@@ -79,7 +80,7 @@ fun CreateBeat(onChosen: () -> Unit) {
         Label("Strumento della melodia")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(BeatGen.Instrument.entries) { ins ->
-                FilterChip(selected = instrument == ins, onClick = { instrument = ins }, label = { Text("${ins.emoji} ${ins.label}") })
+                FilterChip(selected = instrument == ins, onClick = { instrument = ins }, label = { Text(ins.label) }, leadingIcon = { Ico(AppIcons.instrument(ins), null, 18.dp) })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +90,7 @@ fun CreateBeat(onChosen: () -> Unit) {
         }
         Label("Tonalità")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { FilterChip(selected = key < 0, onClick = { key = -1 }, label = { Text("🎲 A caso") }) }
+            item { FilterChip(selected = key < 0, onClick = { key = -1 }, label = { Text("A caso") }) }
             items((0 until 12).toList()) { k -> FilterChip(selected = key == k, onClick = { key = k }, label = { Text(KeyDetect.NOTE_NAMES[k]) }) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -126,7 +127,7 @@ fun CreateBeat(onChosen: () -> Unit) {
                 onChosen()
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("🎲 Genera base", fontSize = 16.sp) }
+        ) { Text("Genera base", fontSize = 16.sp) }
         Text("Non ti piace? Premi di nuovo: esce un'altra base con le stesse scelte.", color = muted, fontSize = 12.sp)
     }
 }

@@ -1,5 +1,9 @@
 package app.bada.rapstudio.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,7 +103,8 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                     else -> Visualizer()
                 }
             }
-            PunchChip()
+            if (s.reviewTake != null || s.reviewLoading) ReviewBar() else PunchChip()
+            QuickToggles()
             PresetCarousel()
             BottomControls(onLyrics = { sheet = 2 }, onFx = { sheet = 1 })
         }
@@ -114,7 +119,7 @@ fun StudioScreen(onPickBeat: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (sheet == 1) "Effetti voce" else "📝 Testo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(if (sheet == 1) "Effetti voce" else "Testo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     Button(onClick = { sheet = 0 }) { Text("Fatto") }
                 }
                 if (sheet == 1) {
@@ -151,7 +156,7 @@ private fun TopBeatBar(onPickBeat: () -> Unit) {
                     .clickable(enabled = !s.recording) { onPickBeat() }.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("🎵", fontSize = 16.sp)
+                Ico(Icons.Rounded.MusicNote, null, 20.dp, tint = Accent)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(b?.title ?: "Scegli una base", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
@@ -162,11 +167,11 @@ private fun TopBeatBar(onPickBeat: () -> Unit) {
                     ).joinToString(" · ")
                     Text(info, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Ico(Icons.Rounded.ChevronRight, null, 22.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (b != null && s.beatLoading == null) {
+            if ((b != null || s.reviewTake != null) && s.beatLoading == null) {
                 Spacer(Modifier.width(8.dp))
-                RoundButton(if (s.playing) "❚❚" else "▶", if (s.playing) "Pausa" else "Play", 46.dp, enabled = !s.recording) { s.togglePlay() }
+                RoundButton(if (s.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (s.playing) "Pausa" else "Play", 46.dp, enabled = !s.recording) { s.togglePlay() }
             }
         }
         val loading = s.beatLoading
@@ -174,13 +179,14 @@ private fun TopBeatBar(onPickBeat: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text("Preparo la base (tonalità e tempo)…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LinearProgressIndicator(progress = { loading }, Modifier.fillMaxWidth().padding(top = 4.dp))
-        } else if (b != null) {
+        } else if (b != null || s.reviewTake != null) {
             val rate = s.engineRate.coerceAtLeast(1)
-            val frac = if (s.beatFrames > 0) s.beatPos.toFloat() / s.beatFrames else 0f
+            val total = if (s.beatFrames > 0) s.beatFrames else s.reviewEnd
+            val frac = if (total > 0) (s.beatPos.toFloat() / total).coerceIn(0f, 1f) else 0f
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatTime(s.beatPos.toDouble() / rate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Slider(value = frac, onValueChange = { s.seek(it) }, enabled = !s.recording, modifier = Modifier.weight(1f).padding(horizontal = 8.dp).height(28.dp))
-                Text(formatTime(s.beatFrames.toDouble() / rate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatTime(total.toDouble() / rate), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -263,7 +269,7 @@ private fun PresetCarousel() {
                         .background(if (sel) Brush.linearGradient(listOf(Accent, Hot)) else Brush.linearGradient(listOf(Color(0xFF2E2540), Color(0xFF221B30))))
                         .border(if (sel) 3.dp else 1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.12f), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Text(st.emoji, fontSize = if (sel) 30.sp else 24.sp) }
+                ) { Ico(AppIcons.voiceStyle(st.id), null, if (sel) 32.dp else 26.dp, tint = Color.White) }
                 Text(st.name, fontSize = 11.sp, maxLines = 2, lineHeight = 13.sp, textAlign = TextAlign.Center,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                     color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -273,6 +279,62 @@ private fun PresetCarousel() {
 }
 
 /** Testo · REC · Effetti. */
+/** Riascolto della take appena registrata: base e voce subito, e lo stile si cambia mentre suona. */
+@Composable
+private fun ReviewBar() {
+    val s = Studio
+    val t = s.reviewTake
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).clip(RoundedCornerShape(16.dp))
+            .background(Accent.copy(alpha = 0.18f)).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Ico(Icons.Rounded.Headphones, null, 20.dp, tint = Accent)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (t == null) "Preparo il riascolto…" else "Riascolto", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(t?.name ?: "", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (t != null) Text("Tocca uno stile qui sotto: lo senti subito sulla tua voce", fontSize = 11.sp, color = Accent)
+        }
+        if (t != null) {
+            IconButton(onClick = { s.restartReview() }, modifier = Modifier.semantics { contentDescription = "Da capo" }) {
+                Ico(Icons.Rounded.Replay, null, 22.dp, tint = Color.White)
+            }
+            IconButton(onClick = { s.togglePlay() }, modifier = Modifier.semantics { contentDescription = if (s.playing) "Pausa riascolto" else "Riascolta" }) {
+                Ico(if (s.playing) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, null, 34.dp, tint = Color.White)
+            }
+            IconButton(onClick = { s.exitReview() }, modifier = Modifier.semantics { contentDescription = "Chiudi riascolto" }) {
+                Ico(Icons.Rounded.Close, null, 20.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else CircularProgressIndicator(Modifier.size(22.dp).padding(end = 8.dp), strokeWidth = 2.dp)
+    }
+}
+
+/** Interruttori veloci, come in Voloco: voce in cassa (ritorno) e autotune. */
+@Composable
+private fun QuickToggles() {
+    val s = Studio
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val mon = s.params.getOrNull(Param.MONITOR)?.let { it > 0.5f } ?: true
+        FilterChip(
+            selected = mon, onClick = { s.setParam(Param.MONITOR, if (mon) 0f else 1f, manual = false) },
+            label = { Text("Voce in cassa", fontSize = 12.sp) },
+            leadingIcon = { Ico(if (mon) Icons.Rounded.Hearing else Icons.Rounded.HearingDisabled, null, 18.dp) },
+        )
+        val at = s.params.getOrNull(Param.AUTOTUNE_ON)?.let { it > 0.5f } ?: true
+        FilterChip(
+            selected = at, onClick = { s.setParam(Param.AUTOTUNE_ON, if (at) 0f else 1f) },
+            label = { Text("Autotune " + if (at) keyShort() else "spento", fontSize = 12.sp) },
+            leadingIcon = { Ico(Icons.Rounded.GraphicEq, null, 18.dp) },
+        )
+    }
+}
+
+private fun keyShort(): String {
+    val k = Studio.params.getOrNull(Param.KEY)?.toInt()?.coerceIn(0, 11) ?: return ""
+    return when (Studio.params[Param.MODE].toInt()) { 1 -> KeyDetect.NOTE_NAMES[k] + "m"; 2 -> "cromatico"; else -> KeyDetect.NOTE_NAMES[k] }
+}
+
 /** "Registri sopra": si è tornati indietro dentro l'ultima take, REC la sostituisce da lì. */
 @Composable
 private fun PunchChip() {
@@ -287,7 +349,7 @@ private fun PunchChip() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (t != null) "⏺ Registri sopra «${t.name}» da ${formatTime(s.beatPos.toDouble() / rate)}"
+            if (t != null) "Registri sopra «${t.name}» da ${formatTime(s.beatPos.toDouble() / rate)}"
             else "Nuova take (non registri sopra)",
             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
@@ -305,7 +367,7 @@ private fun BottomControls(onLyrics: () -> Unit, onFx: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            RoundButton("📝", "Testo", 54.dp, enabled = !s.recording, onClick = onLyrics)
+            RoundButton(Icons.Rounded.EditNote, "Testo", 54.dp, enabled = !s.recording, onClick = onLyrics)
             Text("Testo", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -325,19 +387,19 @@ private fun BottomControls(onLyrics: () -> Unit, onFx: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            RoundButton("🎚", "Effetti", 54.dp, onClick = onFx)
+            RoundButton(Icons.Rounded.Tune, "Effetti", 54.dp, onClick = onFx)
             Text("Effetti", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun RoundButton(icon: String, desc: String, size: androidx.compose.ui.unit.Dp, enabled: Boolean = true, onClick: () -> Unit) {
+private fun RoundButton(icon: ImageVector, desc: String, size: androidx.compose.ui.unit.Dp, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 0.1f else 0.04f))
             .semantics { contentDescription = desc }.clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(icon, fontSize = 20.sp, color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f)) }
+    ) { Ico(icon, null, size * 0.46f, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f)) }
 }
 
 /** Uscita audio e "Regola mic" (nel pannello effetti). */
@@ -347,11 +409,11 @@ private fun MicRow() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (s.outputName.isNotBlank()) "Uscita: ${s.outputName} (mono)" else "",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2)
-        OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("🎚 Regola mic") }
+        OutlinedButton(onClick = { s.startMicCheck() }, enabled = !s.recording && s.micCheckLeft == null) { Text("Regola mic") }
     }
     if (s.speakerMode) Text(
-        "📱 Microfono del telefono: la base esce dall'altoparlante, la tua voce no (così non rientra) e Android toglie l'eco. " +
-            "Con le cuffie ti senti anche in diretta.",
+        "Microfono del telefono: Android toglie l'eco e se la voce in cassa inizia a fischiare si abbassa da sola. " +
+            "Con le cuffie il ritorno è più pulito.",
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
     )
 }
@@ -412,8 +474,8 @@ private fun BeatCard(onPickBeat: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatTime(s.beatPos.toDouble() / rate) + " / " + formatTime(s.beatFrames.toDouble() / rate), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { s.seek(0f) }, enabled = !s.recording) { Text("⏮ Inizio") }
-                TextButton(onClick = { s.togglePlay() }, enabled = !s.recording) { Text(if (s.playing) "⏸ Pausa" else "▶ Play") }
+                TextButton(onClick = { s.seek(0f) }, enabled = !s.recording) { Text("Inizio") }
+                TextButton(onClick = { s.togglePlay() }, enabled = !s.recording) { Text(if (s.playing) "Pausa" else "Play") }
             }
         }
     }
@@ -449,7 +511,7 @@ private fun NoteDisplay() {
         !on -> "Nota: $sung"
         else -> {
             val c = s.correction
-            val arrow = when { c > 0.15f -> "↑"; c < -0.15f -> "↓"; else -> "✓" }
+            val arrow = when { c > 0.15f -> "+"; c < -0.15f -> "-"; else -> "ok" }
             "Nota: $sung  $arrow ${"%+.1f".format(c)}"
         }
     }
@@ -480,7 +542,7 @@ private fun StylePicker() {
                     border = if (selected) androidx.compose.foundation.BorderStroke(1.5.dp, Accent) else null,
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text(st.emoji, fontSize = 22.sp)
+                        Ico(AppIcons.voiceStyle(st.id), null, 22.dp, tint = Accent)
                         Text(st.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(st.desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, minLines = 3)
                     }
