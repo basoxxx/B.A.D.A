@@ -204,7 +204,7 @@ class AppFlowTest {
         inst.runOnMainSync { Studio.exitReview() }
         tap(By.text("Canzoni")); tap(By.textContains("take 1"))
         Thread.sleep(600); shot("dettaglio_take")
-        scrollTap("Trap melodico")
+        tap(By.text("Trap melodico"))
         waitNotBusy(120_000)
         Thread.sleep(500); shot("stile_cambiato")
         log("stile dopo il cambio: ${Studio.takes[0].fxName}")

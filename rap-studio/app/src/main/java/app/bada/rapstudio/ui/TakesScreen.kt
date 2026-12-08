@@ -74,11 +74,12 @@ fun TakesScreen(launch: (Intent) -> Unit) {
         items(roots, key = { it.id }) { t ->
             val expanded = open == t.id
             Card(
-                Modifier.fillMaxWidth().clickable { open = if (expanded) null else t.id },
+                Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             ) {
                 Column(Modifier.padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // si apre/chiude toccando il titolo, non i comandi dentro il dettaglio
+                    Row(Modifier.clickable { open = if (expanded) null else t.id }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(t.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
