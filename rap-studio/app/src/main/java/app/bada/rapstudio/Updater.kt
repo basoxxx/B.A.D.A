@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 object Updater {
     private const val API = "https://api.github.com/repos/basoxxx/B.A.D.A/releases?per_page=40"
     const val TAG_PREFIX = "studio-v"
-    const val APK_NAME = "rapstudio.apk"
+    val APK_NAME = BuildConfig.APK_NAME  // rapstudio.apk o freemusic.apk, stessa release
     private const val CHECK_EVERY_MS = 6 * 3_600_000L
     const val ACTION_INSTALL_STATUS = "app.bada.rapstudio.INSTALL_STATUS"
 

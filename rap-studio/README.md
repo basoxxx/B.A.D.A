@@ -9,6 +9,12 @@ Vive nello stesso repo di Offtrack (B.A.D.A) ma è un'app separata: si installa 
 2. Aprilo e consenti l'installazione da questa fonte.
 3. Da quel momento l'app controlla da sola le nuove versioni (Impostazioni → Aggiornamenti). La prima volta Android chiede conferma; dalla seconda in poi, su Android 12+, può aggiornarsi senza chiedere.
 
+## FreeMusic (solo musica)
+
+Dallo stesso codice esce anche **FreeMusic** (`freemusic.apk` nella stessa release, pacchetto `app.bada.freemusic`): solo la parte musica, con icona verde, schede in basso come Spotify (Home, Cerca, La tua libreria, Impostazioni), niente microfono. Si installa accanto a Rap Studio. Condividendo verso FreeMusic un link di YouTube lo ascolti subito; un link di playlist YouTube/Spotify la importa.
+
+**Android Auto** (entrambe le app): DJ Baso, Brani che ti piacciono, playlist, recenti, consigliati, offline e ricerca a voce. Le app installate fuori dal Play Store compaiono in Android Auto solo dopo aver attivato "Origini sconosciute" nelle impostazioni sviluppatore di Android Auto (tocca più volte "Versione" nelle impostazioni di Android Auto).
+
 ## Collegamento
 
 Adattatore USB-C con DAC e microfono → splitter TRRS: spina rosa al microfono, verde alla cassa.
@@ -46,7 +52,7 @@ Scaricare da YouTube va contro i loro termini di servizio: è una scelta dell'ut
 
 ```
 cd rap-studio
-gradle testDebugUnitTest assembleRelease          # serve Android SDK + NDK 27
+gradle testStudioDebugUnitTest assembleStudioRelease assembleFreemusicRelease   # serve Android SDK + NDK 27
 g++ -O2 -std=c++17 -Iapp/src/main/cpp tests/dsp_test.cpp && ./a.out   # test del motore audio sul PC
 ./a.out --wav cartella                                                  # scrive esempi audio dell'autotune
 ```

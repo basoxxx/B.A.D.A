@@ -158,6 +158,29 @@ object Music {
             override fun seekToNextMediaItem() = next(auto = false)
             override fun seekToPrevious() = prev()
             override fun seekToPreviousMediaItem() = prev()
+            // Android Auto / assistente: sceglie un brano dalla nostra libreria -> parte con la nostra coda
+            override fun setMediaItems(mediaItems: MutableList<MediaItem>) { if (!Catalog.play(mediaItems, 0)) super.setMediaItems(mediaItems) }
+            override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
+                if (!Catalog.play(mediaItems, 0)) super.setMediaItems(mediaItems, resetPosition)
+            }
+            override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
+                if (!Catalog.play(mediaItems, startIndex)) super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            }
+            override fun setMediaItem(mediaItem: MediaItem) { if (!Catalog.play(listOf(mediaItem), 0)) super.setMediaItem(mediaItem) }
+            override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
+                if (!Catalog.play(listOf(mediaItem), 0)) super.setMediaItem(mediaItem, resetPosition)
+            }
+            override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+                if (!Catalog.play(listOf(mediaItem), 0)) super.setMediaItem(mediaItem, startPositionMs)
+            }
+            override fun addMediaItems(mediaItems: MutableList<MediaItem>) {
+                // "aggiungi in coda" da un controller: si accoda nella nostra coda
+                var used = false
+                mediaItems.forEach { m -> Catalog.trackOf(m.mediaId)?.let { enqueue(it); used = true } }
+                if (!used) super.addMediaItems(mediaItems)
+            }
+            // in pausa/idle con la coda ripresa: "play" dall'auto o dalle cuffie riparte dal brano salvato
+            override fun play() { if (player?.currentMediaItem == null && current != null && !loading) toggle() else super.play() }
         }
     }
 

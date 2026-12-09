@@ -49,15 +49,19 @@ jobs:
           "$RUNNER_TEMP/dsp_test"
 
       - name: Test e build
-        run: gradle testDebugUnitTest assembleRelease
+        run: gradle testStudioDebugUnitTest assembleStudioRelease assembleFreemusicRelease
 
       - name: Nome APK
-        run: cp app/build/outputs/apk/release/app-release.apk rapstudio.apk
+        run: |
+          cp app/build/outputs/apk/studio/release/app-studio-release.apk rapstudio.apk
+          cp app/build/outputs/apk/freemusic/release/app-freemusic-release.apk freemusic.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: rapstudio-apk
-          path: rap-studio/rapstudio.apk
+          path: |
+            rap-studio/rapstudio.apk
+            rap-studio/freemusic.apk
 
       # Tag "studio-v…" e --latest=false: Offtrack continua a vedere come "latest" solo le sue release.
       - name: Pubblica release
@@ -66,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="studio-v1.0.${{ github.run_number }}"
-          gh release create "$TAG" rapstudio.apk --title "Rap Studio ${TAG#studio-v}" \
+          gh release create "$TAG" rapstudio.apk freemusic.apk --title "Rap Studio ${TAG#studio-v}" \
             --notes "$(git log -1 --pretty=%B)" --latest=false
 
   # Prova l'app su un emulatore Android vero: genera una base, registra, cambia stile, esporta.
@@ -96,7 +100,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Build app e test
-        run: gradle assembleDebug assembleDebugAndroidTest
+        run: gradle assembleStudioDebug assembleStudioDebugAndroidTest assembleFreemusicDebug
 
       - name: Emulatore
         uses: reactivecircus/android-emulator-runner@v2

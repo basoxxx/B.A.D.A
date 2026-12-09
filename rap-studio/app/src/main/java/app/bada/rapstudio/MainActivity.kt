@@ -71,15 +71,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Studio.init(this)
-        hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (!hasMic) askMic.launch(Manifest.permission.RECORD_AUDIO)
+        if (!BuildConfig.MUSIC_ONLY) {
+            hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (!hasMic) askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
         handleIntent(intent)
         checkUpdates(force = false)
-        setContent { RapTheme { App() } }
+        setContent { RapTheme { if (BuildConfig.MUSIC_ONLY) MusicOnly() else App() } }
     }
 
     override fun onStart() {
         super.onStart()
+        if (BuildConfig.MUSIC_ONLY) return  // FreeMusic: niente microfono, lo schermo si spegne normalmente
         if (hasMic && !onMusicTab) Studio.startEngine()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
         i ?: return
         Updater.handleInstallStatus(this, i)?.let { Studio.toast(it); return }
         if (i.getBooleanExtra("open_music", false)) { Music.expanded = Music.current != null; i.removeExtra("open_music"); return }
+        if (BuildConfig.MUSIC_ONLY) { handleMusicShare(i); return }
         when (i.action) {
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
@@ -116,6 +120,38 @@ class MainActivity : ComponentActivity() {
             }
         }
         i.action = null
+    }
+
+    /** FreeMusic: un link condiviso da YouTube / YouTube Music / Spotify si ascolta (playlist: si importa). */
+    private fun handleMusicShare(i: Intent) {
+        val text = if (i.action == Intent.ACTION_SEND) i.getStringExtra(Intent.EXTRA_TEXT) else i.dataString
+        i.action = null
+        if (text.isNullOrBlank()) return
+        val yt = app.bada.rapstudio.net.YouTube
+        when {
+            yt.playlistLink(text) != null || app.bada.rapstudio.music.Spotify.link(text) != null -> {
+                app.bada.rapstudio.music.Playlists.import(text)
+                app.bada.rapstudio.ui.MusicUi.tab = 2
+                Studio.toast("Importo la playlist…")
+            }
+            else -> {
+                val url = Regex("""https?://\S+""").find(text)?.value
+                val id = url?.let { yt.videoId(it) }
+                if (id == null) { Studio.toast("Link non riconosciuto"); return }
+                val title = text.substringBefore(url).trim().ifBlank { "YouTube" }
+                Music.playList(listOf(Music.Track("yt:https://www.youtube.com/watch?v=$id", title, "", yt = "https://www.youtube.com/watch?v=$id")), 0, "Condiviso")
+                Music.expanded = true
+            }
+        }
+    }
+
+    @Composable
+    private fun MusicOnly() {
+        val snack = remember { SnackbarHostState() }
+        LaunchedEffect(Unit) { while (true) { Music.tick(); delay(250) } }
+        LaunchedEffect(Studio.message) { Studio.message?.let { snack.showSnackbar(it); Studio.message = null } }
+        app.bada.rapstudio.ui.FreeMusicApp(snack, onCheckUpdates = { checkUpdates(force = true) })
+        UpdateDialog()
     }
 
     private fun checkUpdates(force: Boolean) {
@@ -211,6 +247,11 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        UpdateDialog()
+    }
+
+    @Composable
+    private fun UpdateDialog() {
         update?.let { r ->
             AlertDialog(
                 onDismissRequest = { if (updateProgress == null) update = null },

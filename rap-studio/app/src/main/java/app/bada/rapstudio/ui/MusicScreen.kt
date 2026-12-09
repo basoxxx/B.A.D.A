@@ -122,7 +122,10 @@ private fun PlaylistCover(p: Playlists.Playlist, size: Dp, corner: Dp = 4.dp) {
 }
 
 /** Stato della scheda Musica che resta anche cambiando scheda. */
-private object MusicUi {
+/** Solo musica (app FreeMusic): niente "Usa come base", schede in basso. */
+private val MUSIC_ONLY = app.bada.rapstudio.BuildConfig.MUSIC_ONLY
+
+object MusicUi {
     var tab by mutableIntStateOf(0)        // 0 home, 1 cerca, 2 libreria
     var libTab by mutableIntStateOf(0)     // 0 playlist, 1 offline, 2 nel telefono, 3 download
     var query by mutableStateOf("")
@@ -149,7 +152,7 @@ fun MusicScreen(onUseAsBeat: (Music.Track) -> Unit) {
             if (Music.downloadsActive > 0) IconBtn(Icons.Rounded.Downloading, "Download in corso") { ui.tab = 2; ui.libTab = 3 }
             IconBtn(Icons.Rounded.Search, "Cerca") { ui.tab = 1 }
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!MUSIC_ONLY) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Home", "Cerca", "La tua libreria").forEachIndexed { i, l -> Chip(l, ui.tab == i) { ui.tab = i } }
         }
         when (ui.tab) {
@@ -514,7 +517,7 @@ private fun TrackRowContent(t: Music.Track, onClick: () -> Unit, onUseAsBeat: (M
                 MenuItem(Icons.Rounded.SkipNext, "Riproduci dopo") { menu = false; Music.playNext(t) }
                 MenuItem(Icons.Rounded.QueueMusic, "Aggiungi alla coda") { menu = false; Music.enqueue(t) }
                 MenuItem(Icons.Rounded.PlaylistAdd, "Aggiungi a playlist") { menu = false; MusicUi.addTo = t }
-                MenuItem(Icons.Rounded.Mic, "Usa come base nello Studio") { menu = false; onUseAsBeat(t) }
+                if (!MUSIC_ONLY) MenuItem(Icons.Rounded.Mic, "Usa come base nello Studio") { menu = false; onUseAsBeat(t) }
                 if (t.yt != null && !t.live) {
                     MenuItem(Icons.Rounded.OfflinePin, "Tieni offline") { menu = false; Offline.saveNow(listOf(t)); Studio.toast("Disponibile offline a breve") }
                     MenuItem(Icons.Rounded.Download, "Scarica in Musica") { menu = false; Music.download(t) }
@@ -822,7 +825,7 @@ private fun MiniPlayerBar(t: Music.Track, onUseAsBeat: (Music.Track) -> Unit) {
                 Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, modifier = Modifier.basicMarquee())
                 Text(t.artist.ifBlank { "MusicaLibera" }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconBtn(Icons.Rounded.Mic, "Usa come base", 22.dp) { onUseAsBeat(t) }
+            if (!MUSIC_ONLY) IconBtn(Icons.Rounded.Mic, "Usa come base", 22.dp) { onUseAsBeat(t) }
             val liked = Playlists.isLiked(t)
             IconBtn(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Ti piace" else "Mi piace", 22.dp,
                 if (liked) Accent2 else Color.White) { Playlists.toggleLike(t) }
@@ -917,7 +920,7 @@ fun NowPlaying(onUseAsBeat: (Music.Track) -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(
+                if (!MUSIC_ONLY) Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.1f)).clickable { onUseAsBeat(t) }.padding(12.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {

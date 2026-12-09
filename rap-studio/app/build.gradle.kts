@@ -25,6 +25,22 @@ android {
         externalNativeBuild { cmake { cppFlags += "-std=c++17" ; arguments += "-DANDROID_STL=c++_shared" } }
     }
 
+    // Due app dallo stesso codice: Rap Studio (tutto) e FreeMusic (solo la musica, icona e nome suoi).
+    flavorDimensions += "app"
+    productFlavors {
+        create("studio") {
+            dimension = "app"
+            buildConfigField("boolean", "MUSIC_ONLY", "false")
+            buildConfigField("String", "APK_NAME", "\"rapstudio.apk\"")
+        }
+        create("freemusic") {
+            dimension = "app"
+            applicationId = "app.bada.freemusic"
+            buildConfigField("boolean", "MUSIC_ONLY", "true")
+            buildConfigField("String", "APK_NAME", "\"freemusic.apk\"")
+        }
+    }
+
     signingConfigs {
         if (keystorePath != null) {
             create("bada") {
